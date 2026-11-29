@@ -29,6 +29,10 @@ export default async function MatchesPage({ searchParams }: { searchParams: Sear
     order by m.score desc, coalesce(j.posted_at, j.fetched_at) desc
     limit 100`;
 
+  const [{ recent }] = matches.length
+    ? [{ recent: 0 }]
+    : await sql<{ recent: number }[]>`select count(*)::int as recent from matches where created_at >= now() - interval '30 days'`;
+
   const [stats] = await sql<{ jobs_24h: number; last_fetch: Date | null }[]>`
     select count(*) filter (where fetched_at > now() - interval '24 hours')::int as jobs_24h, max(fetched_at) as last_fetch
     from jobs`;
@@ -78,7 +82,19 @@ export default async function MatchesPage({ searchParams }: { searchParams: Sear
       </div>
 
       {matches.length === 0 ? (
-        <p className="card muted">No matches for these filters yet. Try a lower minimum score or a longer time range.</p>
+        recent > 0 ? (
+          <div className="card space-y-2">
+            <p>
+              <b>{recent} jobs were scored</b> in the last 30 days but are hidden by your filters (score below {min}
+              {verdict === "notskip" ? " or marked Skip" : ""}).
+            </p>
+            <Link href="/?verdict=all&min=0&days=30" className="btn inline-flex">
+              Show all scored jobs
+            </Link>
+          </div>
+        ) : (
+          <p className="card muted">No matches yet. New jobs are fetched and scored every 6 hours.</p>
+        )
       ) : (
         <div className="space-y-3">
           {matches.map((m) => (

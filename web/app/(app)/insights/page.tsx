@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { sql } from "@/lib/db";
 import { learnLinks } from "@/lib/format";
 
@@ -38,9 +39,9 @@ export default async function InsightsPage() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Jobs scored" value={summary.total} />
+        <Stat label="Jobs scored" value={summary.total} href="/?verdict=all&min=0&days=30" />
         <Stat label="Average match" value={summary.avg ?? "–"} />
-        <Stat label="Recommended to apply" value={summary.apply} />
+        <Stat label="Recommended to apply" value={summary.apply} href="/?verdict=Apply&min=0&days=30" />
       </div>
 
       <section className="card space-y-3">
@@ -104,11 +105,21 @@ export default async function InsightsPage() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div className="card">
+function Stat({ label, value, href }: { label: string; value: number | string; href?: string }) {
+  const body = (
+    <>
       <div className="text-2xl font-bold">{value}</div>
-      <div className="text-sm muted">{label}</div>
-    </div>
+      <div className="text-sm muted">
+        {label}
+        {href && <span className="text-indigo-600"> · view →</span>}
+      </div>
+    </>
+  );
+  return href ? (
+    <Link href={href} className="card block hover:border-indigo-400">
+      {body}
+    </Link>
+  ) : (
+    <div className="card">{body}</div>
   );
 }
