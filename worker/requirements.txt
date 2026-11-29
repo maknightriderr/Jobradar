@@ -1,0 +1,6 @@
+httpx==0.28.1
+psycopg[binary]==3.2.10
+pgvector==0.4.1
+numpy==2.3.4
+fastembed==0.7.3
+pytest==8.4.2

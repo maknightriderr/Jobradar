@@ -1,0 +1,58 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from adapters.base import Job, normalize, parse_dt, strip_html  # noqa: E402
+from matcher import clean_result, location_ok, shortlist, title_boost  # noqa: E402
+from pipeline import dedupe  # noqa: E402
+
+
+def test_strip_html():
+    assert strip_html("<p>Hello&nbsp;<b>world</b></p><ul><li>a</li><li>b</li></ul>") == "Hello world\na\nb"
+
+
+def test_normalize_drops_company_suffixes():
+    assert normalize("Infosys Pvt. Ltd.") == normalize("infosys")
+
+
+def test_parse_dt_variants():
+    assert parse_dt("2026-11-28T10:00:00Z").tzinfo is not None
+    assert parse_dt(1764324000).year == 2025
+    assert parse_dt("garbage") is None
+
+
+def test_dedupe_keeps_richer_copy():
+    a = Job(source="adzuna", title="Python Developer", company="Acme Pvt Ltd", location="Pune, Maharashtra",
+            url="u1", description="short")
+    b = Job(source="jooble", title="Python developer", company="ACME", location="Pune", url="u2",
+            description="much longer description")
+    c = Job(source="jooble", title="Java Developer", company="ACME", location="Pune", url="u3")
+    out = dedupe([a, b, c])
+    assert len(out) == 2
+    assert any(j.url == "u2" for j in out)
+
+
+def test_location_filter():
+    assert location_ok({"location": "Bengaluru, Karnataka"}, [], True)
+    assert location_ok({"location": "Bengaluru, Karnataka"}, ["bengaluru"], False)
+    assert not location_ok({"location": "Mumbai"}, ["bengaluru"], False)
+    assert location_ok({"location": "Anywhere", "is_remote": True}, ["bengaluru"], True)
+
+
+def test_shortlist_ranks_and_filters():
+    jobs = [
+        {"title": "Senior Python Developer", "similarity": 0.60, "location": "Pune"},
+        {"title": "Sales Executive", "similarity": 0.62, "location": "Pune"},
+        {"title": "Python Engineer", "similarity": 0.20, "location": "Pune"},
+    ]
+    out = shortlist(jobs, {"target_roles": ["python developer"]}, 0.35, 5)
+    assert [j["title"] for j in out] == ["Senior Python Developer", "Sales Executive"]
+    assert title_boost("Sales Executive", ["python developer"]) == 0
+
+
+def test_clean_result_clamps_and_fixes_verdict():
+    r = clean_result({"score": 140, "verdict": "yes", "missing_skills": ["Docker", "", "AWS"], "resume_tips": list("abcd")})
+    assert r["score"] == 100 and r["verdict"] == "Apply"
+    assert r["missing_skills"] == ["Docker", "AWS"]
+    assert len(r["resume_tips"]) == 3
