@@ -40,7 +40,10 @@ def fetch_all(client: httpx.Client, queries: list[str], locations: list[str]) ->
                 try:
                     found = a.fetch(client, query, location, config.MAX_JOB_AGE_HOURS)
                     log.info("%-10s %-30s %-15s -> %d jobs", a.name, query[:30], location[:15], len(found))
-                    jobs.extend(j for j in found if j.title and j.url)
+                    jobs.extend(
+                        j for j in found
+                        if j.title and j.url and matcher.in_country(j.location, j.is_remote, config.JOB_COUNTRY)
+                    )
                 except Exception as e:  # one broken source must not stop the run
                     log.warning("%s failed for %r: %s", a.name, query, e)
                 if a.name in FEED_ADAPTERS:
@@ -126,6 +129,12 @@ def run(client: httpx.Client) -> None:
         log.info("Sent %d Telegram alerts", len(sent))
 
     db.prune(conn)
+    removed = db.delete_jobs(conn, [
+        j["id"] for j in db.untracked_job_locations(conn)
+        if not matcher.in_country(j["location"], j["is_remote"], config.JOB_COUNTRY)
+    ])
+    if removed:
+        log.info("Removed %d stored jobs outside the target country", removed)
 
 
 def digest() -> None:

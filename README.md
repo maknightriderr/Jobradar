@@ -94,6 +94,7 @@ From then on it runs by itself every 6 hours.
 - **Tracker**: your pipeline grouped by Saved / Applied / Interview / Offer / Rejected.
 - **Skill gaps**: the skills most often missing from jobs you nearly fit, with free course links. Learn the top 2–3 first.
 - After updating your resume, click **Re-score last 3 days** to re-evaluate recent jobs.
+- Only jobs located in India, or remote jobs open worldwide, are kept. Foreign jobs are dropped when fetched and removed from the database on each run (jobs you're tracking are never removed).
 
 ## Local development
 ```bash

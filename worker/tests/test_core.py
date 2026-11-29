@@ -56,3 +56,17 @@ def test_clean_result_clamps_and_fixes_verdict():
     assert r["score"] == 100 and r["verdict"] == "Apply"
     assert r["missing_skills"] == ["Docker", "AWS"]
     assert len(r["resume_tips"]) == 3
+
+
+def test_in_country_india_plus_worldwide_remote():
+    from matcher import in_country
+    ok = [("Pune, Maharashtra", False), ("Bengaluru", False), ("Pune, MH, IN", False), ("IN", False),
+          ("Remote - India", True), ("New Delhi", False), ("Worldwide", True), ("Anywhere in the World", True),
+          ("", True), ("Remote", True), ("APAC", True)]
+    bad = [("San Francisco, CA", False), ("Berlin", True), ("Remote, US", True), ("USA Only", True),
+           ("Europe", True), ("London, UK", False), ("Worldwide", False), ("", False)]
+    for loc, remote in ok:
+        assert in_country(loc, remote, "in"), loc
+    for loc, remote in bad:
+        assert not in_country(loc, remote, "in"), loc
+    assert in_country("Berlin", False, "gb")

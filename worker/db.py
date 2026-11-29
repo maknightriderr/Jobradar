@@ -121,3 +121,16 @@ def top_missing_skills(conn, days: int = 30, limit: int = 8) -> list[dict]:
 
 def prune(conn) -> None:
     conn.execute("select prune_old_jobs()")
+
+
+def untracked_job_locations(conn) -> list[dict]:
+    return conn.execute(
+        """select j.id, j.location, j.is_remote from jobs j
+           where not exists (select 1 from applications a where a.job_id = j.id)"""
+    ).fetchall()
+
+
+def delete_jobs(conn, ids: list[int]) -> int:
+    if not ids:
+        return 0
+    return conn.execute("delete from jobs where id = any(%s)", (ids,)).rowcount

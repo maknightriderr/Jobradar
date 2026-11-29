@@ -29,6 +29,35 @@ def resume_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
+INDIA_PLACES = {
+    "india", "bengaluru", "bangalore", "mumbai", "navi mumbai", "thane", "pune", "hyderabad", "secunderabad",
+    "chennai", "delhi", "new delhi", "ncr", "noida", "greater noida", "gurgaon", "gurugram", "ghaziabad",
+    "faridabad", "kolkata", "ahmedabad", "gandhinagar", "vadodara", "surat", "jaipur", "kochi", "cochin",
+    "thiruvananthapuram", "trivandrum", "coimbatore", "madurai", "mysore", "mysuru", "mangalore", "mangaluru",
+    "chandigarh", "mohali", "panchkula", "indore", "bhopal", "nagpur", "nashik", "lucknow", "kanpur",
+    "bhubaneswar", "visakhapatnam", "vijayawada", "goa", "maharashtra", "karnataka", "tamil nadu",
+    "telangana", "andhra pradesh", "kerala", "gujarat", "haryana", "uttar pradesh", "west bengal",
+    "rajasthan", "madhya pradesh", "odisha", "punjab",
+}
+WORLDWIDE_WORDS = {"worldwide", "anywhere", "global", "globally", "remote", "apac", "asia", "pacific",
+                   "in", "the", "world", "work", "from", "home", "wfh", "fully", "100"}
+
+
+def in_country(location: str | None, is_remote: bool, country: str) -> bool:
+    """India rule: located in India, or a remote job open worldwide. Other countries: no filtering."""
+    if country.lower() != "in":
+        return True
+    raw = (location or "").strip()
+    if raw.upper() == "IN" or raw.upper().endswith(", IN"):
+        return True
+    words = normalize(raw).split()
+    phrases = set(words) | {" ".join(words[i:i + 2]) for i in range(len(words) - 1)}
+    if phrases & INDIA_PLACES:
+        return True
+    # "Worldwide" counts; "Remote, US" or "Europe" does not.
+    return is_remote and all(w in WORLDWIDE_WORDS for w in words)
+
+
 def location_ok(job: dict, locations: list[str], include_remote: bool) -> bool:
     if not locations:
         return True
