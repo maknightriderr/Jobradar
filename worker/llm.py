@@ -37,7 +37,7 @@ class LLM:
                 return self._gemini(system, prompt)
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 429:
-                    log.warning("Gemini free quota hit; switching to Groq for the rest of this run")
+                    log.warning("Gemini free quota hit (429)%s", "; switching to Groq" if config.GROQ_API_KEY else "")
                     self.gemini_exhausted = True
                 elif not config.GROQ_API_KEY:
                     raise LLMError(f"Gemini error {e.response.status_code}: {e.response.text[:300]}") from e
@@ -51,6 +51,11 @@ class LLM:
                 raise LLMError(f"Groq error {e.response.status_code}: {e.response.text[:300]}") from e
             except (json.JSONDecodeError, KeyError, IndexError) as e:
                 raise LLMError(f"Bad Groq response: {e}") from e
+        if self.gemini_exhausted:
+            raise LLMError(
+                "Gemini free daily quota is used up. Add a free GROQ_API_KEY secret as a backup, "
+                "or lower LLM_MAX_JOBS_PER_RUN. Scoring resumes automatically when the quota resets."
+            )
         raise LLMError("No LLM available (set GEMINI_API_KEY or GROQ_API_KEY)")
 
     def _gemini(self, system: str, prompt: str) -> dict:

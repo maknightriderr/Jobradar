@@ -70,3 +70,18 @@ def test_in_country_india_plus_worldwide_remote():
     for loc, remote in bad:
         assert not in_country(loc, remote, "in"), loc
     assert in_country("Berlin", False, "gb")
+
+
+def test_run_stats_status_and_step_summary(tmp_path, monkeypatch):
+    from pipeline import RunStats, write_step_summary
+    s = RunStats(fetched=12, new_jobs=3, scored=2)
+    s.warn("Telegram alert failed")
+    assert s.status == "warning"
+    s.fail("AI scoring stopped")
+    s.warn("later warning")
+    assert s.status == "error" and "AI scoring stopped" in s.message
+    out = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(out))
+    write_step_summary(s)
+    text = out.read_text()
+    assert "JobRadar run: error" in text and "| New jobs saved | 3 |" in text and "> AI scoring stopped" in text

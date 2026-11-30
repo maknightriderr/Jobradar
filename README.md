@@ -12,7 +12,7 @@ You can follow results in a **web dashboard** (with an application tracker), an 
 
 ```
 GitHub Actions (cron, every 6h) ── worker/ (Python)
-   fetch jobs → de-duplicate → embed (local, free) → shortlist top 25
+   fetch jobs → de-duplicate → embed (local, free) → shortlist top 10
    → Gemini scores each one → Postgres → Telegram alerts (score ≥ 80)
 GitHub Actions (daily 07:53 IST) ── email digest
 Vercel ── web/ (Next.js dashboard) ── Supabase Postgres + pgvector
@@ -41,7 +41,7 @@ Vercel ── web/ (Next.js dashboard) ── Supabase Postgres + pgvector
 
 ### 2. AI key: Google Gemini (free)
 <https://aistudio.google.com/apikey> → **Create API key**. This is your `GEMINI_API_KEY`.
-*Optional fallback:* <https://console.groq.com/keys> gives you `GROQ_API_KEY`. It's used when the Gemini daily quota runs out.
+**Recommended backup:** <https://console.groq.com/keys> gives you a free `GROQ_API_KEY`. Gemini's free daily quota is small, and without a backup, scoring stops for the rest of the day once it runs out.
 
 ### 3. Job source keys (each is free and optional; add as many as you can)
 | Source | Where | Secrets |
@@ -93,6 +93,7 @@ From then on it runs by itself every 6 hours.
 - **Details & tips**: why the job fits, skills you have vs. lack, resume tailoring tips, and notes.
 - **Tracker**: your pipeline grouped by Saved / Applied / Interview / Offer / Rejected.
 - **Skill gaps**: the skills most often missing from jobs you nearly fit, with free course links. Learn the top 2–3 first.
+- Each run's result shows at the top of **Matches** ("last run …: fetched, new, scored"). If a run fails, a red banner explains why, the GitHub run turns red, and its page shows a summary table.
 - After updating your resume, click **Re-score last 3 days** to re-evaluate recent jobs.
 - Only jobs located in India, or remote jobs open worldwide, are kept. Foreign jobs are dropped when fetched and removed from the database on each run (jobs you're tracking are never removed).
 
@@ -113,5 +114,5 @@ cd web && npm install && cp .env.example .env.local && npm run dev
 ## Free-tier notes
 - **GitHub Actions**: unlimited minutes on public repos; 2,000 min/month on private repos (this uses roughly 400). GitHub disables scheduled workflows after 60 days with no commits, so push any small commit if that happens.
 - **Supabase**: free projects pause after about a week without activity; the 6-hourly worker keeps it active. Jobs older than 30 days are pruned automatically, except ones you've tracked.
-- **Gemini**: the free tier has per-minute and per-day limits. The worker spaces calls 7s apart, scores at most 25 jobs per run, and switches to Groq if it hits the limit.
+- **Gemini**: the free tier has per-minute and per-day limits. The worker spaces calls 7s apart, scores at most 10 jobs per run, and switches to Groq if it hits the limit.
 - **Switching to Railway Postgres later**: it's plain Postgres, so change `DATABASE_URL` and run `schema.sql` (use Railway's pgvector template).

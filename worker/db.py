@@ -134,3 +134,31 @@ def delete_jobs(conn, ids: list[int]) -> int:
     if not ids:
         return 0
     return conn.execute("delete from jobs where id = any(%s)", (ids,)).rowcount
+
+
+def ensure_runs_table(conn) -> None:
+    conn.execute(
+        """create table if not exists runs (
+             id bigserial primary key,
+             started_at timestamptz not null,
+             finished_at timestamptz not null default now(),
+             status text not null,
+             fetched int not null default 0,
+             new_jobs int not null default 0,
+             dropped_country int not null default 0,
+             shortlisted int not null default 0,
+             scored int not null default 0,
+             alerts int not null default 0,
+             message text)"""
+    )
+    conn.execute("alter table runs enable row level security")
+
+
+def record_run(conn, s) -> None:
+    conn.execute(
+        """insert into runs (started_at, status, fetched, new_jobs, dropped_country, shortlisted, scored, alerts, message)
+           values (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+        (s.started_at, s.status, s.fetched, s.new_jobs, s.dropped_country, s.shortlisted, s.scored, s.alerts,
+         s.message or None),
+    )
+    conn.execute("delete from runs where started_at < now() - interval '60 days'")

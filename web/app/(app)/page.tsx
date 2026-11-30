@@ -6,6 +6,25 @@ type Search = Promise<{ verdict?: string; min?: string; days?: string; q?: strin
 
 const DAYS = [1, 3, 7, 30];
 
+type Run = {
+  finished_at: Date;
+  status: "ok" | "warning" | "error";
+  fetched: number;
+  new_jobs: number;
+  scored: number;
+  message: string | null;
+};
+
+async function getLastRun(): Promise<Run | null> {
+  try {
+    const [run] = await sql<Run[]>`
+      select finished_at, status, fetched, new_jobs, scored, message from runs order by id desc limit 1`;
+    return run ?? null;
+  } catch {
+    return null; // runs table is created by the worker's first run after this update
+  }
+}
+
 export default async function MatchesPage({ searchParams }: { searchParams: Search }) {
   const sp = await searchParams;
   const profile = await getProfile();
@@ -33,9 +52,7 @@ export default async function MatchesPage({ searchParams }: { searchParams: Sear
     ? [{ recent: 0 }]
     : await sql<{ recent: number }[]>`select count(*)::int as recent from matches where created_at >= now() - interval '30 days'`;
 
-  const [stats] = await sql<{ jobs_24h: number; last_fetch: Date | null }[]>`
-    select count(*) filter (where fetched_at > now() - interval '24 hours')::int as jobs_24h, max(fetched_at) as last_fetch
-    from jobs`;
+  const lastRun = await getLastRun();
 
   return (
     <div className="space-y-5">
@@ -49,12 +66,26 @@ export default async function MatchesPage({ searchParams }: { searchParams: Sear
         </div>
       )}
 
+      {lastRun && lastRun.status !== "ok" && lastRun.message && (
+        <div
+          className={`card text-sm ${
+            lastRun.status === "error"
+              ? "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+              : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+          }`}
+        >
+          <b>Last run {lastRun.status === "error" ? "failed" : "had a problem"}:</b> {lastRun.message}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Matches</h1>
           <p className="text-sm muted">
-            {matches.length} shown · {stats.jobs_24h} jobs fetched in last 24h
-            {stats.last_fetch && ` · last run ${new Date(stats.last_fetch).toLocaleString("en-IN")}`}
+            {matches.length} shown
+            {lastRun &&
+              ` · last run ${new Date(lastRun.finished_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}: ` +
+                `fetched ${lastRun.fetched}, new ${lastRun.new_jobs}, scored ${lastRun.scored}`}
           </p>
         </div>
         <form className="flex flex-wrap items-end gap-2 text-sm">
