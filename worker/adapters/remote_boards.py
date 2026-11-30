@@ -11,6 +11,7 @@ def _matches_query(query: str, *texts: str) -> bool:
 
 class Remotive(Adapter):
     name = "remotive"
+    uses_location = False
 
     def fetch(self, client, query, location, max_age_hours):
         r = client.get("https://remotive.com/api/remote-jobs", params={"search": query, "limit": 50})

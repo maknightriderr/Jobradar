@@ -35,6 +35,8 @@ class Adzuna(Adapter):
                 salary = f"{int(d['salary_min'])}-{int(d.get('salary_max') or d['salary_min'])}"
             title = strip_html(d.get("title"))
             loc = (d.get("location") or {}).get("display_name") or ""
+            if not loc and config.ADZUNA_COUNTRY == "in":
+                loc = "India"
             jobs.append(Job(
                 source=self.name,
                 source_id=str(d.get("id")),

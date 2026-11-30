@@ -39,6 +39,11 @@ class RunStats:
     alerts: int = 0
     sources_ok: int = 0
     sources_failed: int = 0
+    per_source: dict[str, list[int]] = field(default_factory=dict)
+
+    @property
+    def sources_line(self) -> str:
+        return "; ".join(f"{k}: {v[0]} fetched / {v[1]} kept" for k, v in sorted(self.per_source.items()))
     messages: list[str] = field(default_factory=list)
 
     def warn(self, msg: str) -> None:
@@ -69,6 +74,9 @@ def write_step_summary(stats: RunStats) -> None:
     if stats.messages:
         lines += [f"> {m}" for m in stats.messages] + [""]
     lines += ["| Step | Count |", "|---|---|"] + [f"| {k} | {v} |" for k, v in rows]
+    if stats.per_source:
+        lines += ["", "| Source | Fetched | Kept (India / worldwide remote) |", "|---|---|---|"]
+        lines += [f"| {k} | {v[0]} | {v[1]} |" for k, v in sorted(stats.per_source.items())]
     with open(path, "a", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -83,9 +91,9 @@ def fetch_all(client: httpx.Client, queries: list[str], locations: list[str], st
     jobs: list[Job] = []
     feeds_done: set[str] = set()
     for query in queries[: config.MAX_QUERIES_PER_RUN]:
-        for location in locations or [""]:
+        for i, location in enumerate(locations or [""]):
             for a in adapters:
-                if not a.enabled() or a.name in feeds_done:
+                if not a.enabled() or a.name in feeds_done or (i > 0 and not a.uses_location):
                     continue
                 try:
                     found = a.fetch(client, query, location, config.MAX_JOB_AGE_HOURS)
@@ -94,6 +102,9 @@ def fetch_all(client: httpx.Client, queries: list[str], locations: list[str], st
                     log.info("%-10s %-30s %-15s -> %d jobs, %d kept", a.name, query[:30], location[:15], len(found), len(kept))
                     stats.sources_ok += 1
                     stats.dropped_country += len(found) - len(kept)
+                    counts = stats.per_source.setdefault(a.name, [0, 0])
+                    counts[0] += len(found)
+                    counts[1] += len(kept)
                     jobs.extend(kept)
                 except Exception as e:  # one broken source must not stop the run
                     stats.sources_failed += 1
@@ -116,8 +127,10 @@ def dedupe(jobs: list[Job]) -> list[Job]:
 def search_terms(profile: dict) -> tuple[list[str], list[str]]:
     queries = profile.get("target_roles") or profile.get("search_keywords") or []
     queries = queries or [q.strip() for q in config.env("SEARCH_QUERIES").split(",") if q.strip()]
-    locations = [l for l in (profile.get("locations") or []) if l.lower() != "remote"]
-    return queries, locations[:2]
+    locations = [l for l in (profile.get("locations") or []) if l.lower() not in ("remote", "india")][:2]
+    if config.JOB_COUNTRY == "in":
+        locations.append("India")
+    return queries, locations
 
 
 def run(client: httpx.Client, stats: RunStats) -> None:
@@ -189,6 +202,8 @@ def _run(client: httpx.Client, conn, stats: RunStats) -> None:
 
     if stats.status == "ok" and stats.new_jobs == 0:
         stats.messages.append("No new jobs since the last run.")
+    if stats.per_source:
+        stats.messages.append(f"Sources: {stats.sources_line}.")
 
     if notify.telegram_enabled():
         alerts = db.pending_alerts(conn, profile["alert_score"])

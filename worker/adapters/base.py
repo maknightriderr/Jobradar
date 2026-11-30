@@ -33,6 +33,7 @@ class Job:
 
 class Adapter:
     name = "base"
+    uses_location = True
 
     def enabled(self) -> bool:
         return True
