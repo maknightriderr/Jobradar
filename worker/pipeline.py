@@ -127,10 +127,15 @@ def dedupe(jobs: list[Job]) -> list[Job]:
 def search_terms(profile: dict) -> tuple[list[str], list[str]]:
     queries = profile.get("target_roles") or profile.get("search_keywords") or []
     queries = queries or [q.strip() for q in config.env("SEARCH_QUERIES").split(",") if q.strip()]
-    locations = [l for l in (profile.get("locations") or []) if l.lower() not in ("remote", "india")][:2]
+    locations = [l.strip() for l in (profile.get("locations") or [])
+                 if l.strip() and l.strip().lower() not in ("remote", "india")][:2]
     if config.JOB_COUNTRY == "in":
+        # Jooble finds nothing for "Noida" etc. but does for "Delhi": also search the area's main city.
+        if any("delhi" in matcher.area_names(l) for l in locations):
+            locations.append("Delhi")
         locations.append("India")
-    return queries, locations
+    seen: set[str] = set()
+    return queries, [l for l in locations if not (l.lower() in seen or seen.add(l.lower()))]
 
 
 def run(client: httpx.Client, stats: RunStats) -> None:
@@ -180,9 +185,15 @@ def _run(client: httpx.Client, conn, stats: RunStats) -> None:
         return stats.fail("No AI key: set the GEMINI_API_KEY secret to enable scoring.")
 
     candidates = db.unmatched_candidates(conn, config.MAX_JOB_AGE_HOURS)
-    shortlist = matcher.shortlist(candidates, profile, config.MIN_SIMILARITY, config.LLM_MAX_JOBS_PER_RUN)
+    drops: dict = {}
+    shortlist = matcher.shortlist(candidates, profile, config.MIN_SIMILARITY, config.LLM_MAX_JOBS_PER_RUN, drops)
     stats.shortlisted = len(shortlist)
-    log.info("%d unscored recent jobs, %d shortlisted for AI scoring", len(candidates), len(shortlist))
+    log.info("%d unscored recent jobs, %d shortlisted for AI scoring (%d outside your cities, %d below similarity %.2f)",
+             len(candidates), len(shortlist), drops["location"], drops["similarity"], config.MIN_SIMILARITY)
+    if candidates and not shortlist:
+        stats.warn(f"{len(candidates)} new jobs, none sent to AI: {drops['location']} outside your cities "
+                   f"({', '.join(profile.get('locations') or [])}), {drops['similarity']} not similar enough "
+                   f"to your resume (below {config.MIN_SIMILARITY}).")
     for job in shortlist:
         try:
             result = matcher.clean_result(llm.json(matcher.SCORE_SYSTEM, matcher.score_prompt(profile, job)))

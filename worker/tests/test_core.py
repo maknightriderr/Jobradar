@@ -38,6 +38,22 @@ def test_location_filter():
     assert location_ok({"location": "Bengaluru, Karnataka"}, ["bengaluru"], False)
     assert not location_ok({"location": "Mumbai"}, ["bengaluru"], False)
     assert location_ok({"location": "Anywhere", "is_remote": True}, ["bengaluru"], True)
+    # Delhi NCR counts as one area; similar-named places don't leak in.
+    ncr = ["Noida", "Greater Noida"]
+    assert location_ok({"location": "New Delhi, Delhi"}, ncr, False)
+    assert location_ok({"location": "Gurugram, Haryana"}, ncr, False)
+    assert not location_ok({"location": "Mumbai, Maharashtra"}, ncr, False)
+    assert location_ok({"location": "Bangalore"}, ["Bengaluru"], False)
+
+
+def test_shortlist_counts_drops():
+    jobs = [{"title": "PM", "similarity": 0.6, "location": "Mumbai"},
+            {"title": "PM", "similarity": 0.1, "location": "Noida"},
+            {"title": "PM", "similarity": 0.6, "location": "Delhi"}]
+    drops: dict = {}
+    out = shortlist(jobs, {"locations": ["Noida"]}, 0.35, 5, drops)
+    assert [j["location"] for j in out] == ["Delhi"]
+    assert drops == {"location": 1, "similarity": 1}
 
 
 def test_shortlist_ranks_and_filters():

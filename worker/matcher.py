@@ -58,13 +58,39 @@ def in_country(location: str | None, is_remote: bool, country: str) -> bool:
     return is_remote and all(w in WORLDWIDE_WORDS for w in words)
 
 
+# Cities that people treat as one job market. A job anywhere in a group matches any city in it.
+METRO_AREAS = [
+    {"delhi", "new delhi", "ncr", "delhi ncr", "noida", "greater noida", "gurgaon", "gurugram", "ghaziabad",
+     "faridabad"},
+    {"bengaluru", "bangalore"},
+    {"mumbai", "navi mumbai", "thane"},
+    {"hyderabad", "secunderabad"},
+    {"chennai", "madras"},
+    {"kolkata", "calcutta"},
+    {"pune", "pimpri", "chinchwad"},
+    {"chandigarh", "mohali", "panchkula"},
+    {"kochi", "cochin"},
+]
+
+
+def area_names(city: str) -> set[str]:
+    """The city plus every city in its metro area (all normalized)."""
+    c = normalize(city)
+    names = {c}
+    for area in METRO_AREAS:
+        if c in area:
+            names |= area
+    return names
+
+
 def location_ok(job: dict, locations: list[str], include_remote: bool) -> bool:
     if not locations:
         return True
     if include_remote and job.get("is_remote"):
         return True
-    loc = normalize(job.get("location"))
-    return any(normalize(l) in loc for l in locations if l.strip())
+    words = normalize(job.get("location")).split()
+    phrases = {" ".join(words[i:i + n]) for n in (1, 2) for i in range(len(words) - n + 1)}
+    return any(phrases & area_names(l) for l in locations if l.strip())
 
 
 def title_boost(title: str, roles: list[str]) -> float:
@@ -78,14 +104,21 @@ def title_boost(title: str, roles: list[str]) -> float:
     return 0.1 * best
 
 
-def shortlist(candidates: list[dict], profile: dict, min_similarity: float, limit: int) -> list[dict]:
+def shortlist(candidates: list[dict], profile: dict, min_similarity: float, limit: int,
+              drops: dict | None = None) -> list[dict]:
+    """Best candidates for AI scoring. `drops` (if given) counts why the others were left out."""
     roles = profile.get("target_roles") or profile.get("search_keywords") or []
+    drops = drops if drops is not None else {}
+    drops.setdefault("location", 0)
+    drops.setdefault("similarity", 0)
     kept = []
     for job in candidates:
         if not location_ok(job, profile.get("locations") or [], profile.get("include_remote", True)):
+            drops["location"] += 1
             continue
         sim = float(job["similarity"] or 0)
         if sim < min_similarity:
+            drops["similarity"] += 1
             continue
         job["rank"] = sim + title_boost(job["title"], roles)
         kept.append(job)

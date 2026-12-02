@@ -94,3 +94,6 @@ def test_search_terms_add_india():
     q, locs = search_terms({"target_roles": ["Python Developer"], "locations": ["Pune", "Remote", "Bengaluru", "Delhi"]})
     assert q == ["Python Developer"] and locs == ["Pune", "Bengaluru", "India"]
     assert search_terms({"target_roles": ["x"], "locations": []})[1] == ["India"]
+    assert search_terms({"target_roles": ["x"], "locations": ["Noida", "Greater Noida"]})[1] == \
+        ["Noida", "Greater Noida", "Delhi", "India"]
+    assert search_terms({"target_roles": ["x"], "locations": ["Delhi"]})[1] == ["Delhi", "India"]
