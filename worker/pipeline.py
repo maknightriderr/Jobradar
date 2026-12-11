@@ -100,6 +100,9 @@ def fetch_all(client: httpx.Client, queries: list[str], locations: list[str], st
                     kept = [j for j in found if j.title and j.url
                             and matcher.in_country(j.location, j.is_remote, config.JOB_COUNTRY)]
                     log.info("%-10s %-30s %-15s -> %d jobs, %d kept", a.name, query[:30], location[:15], len(found), len(kept))
+                    if found and not kept and location:
+                        sample = sorted({j.location or "?" for j in found})[:5]
+                        log.info("           dropped locations, e.g.: %s", "; ".join(sample))
                     stats.sources_ok += 1
                     stats.dropped_country += len(found) - len(kept)
                     counts = stats.per_source.setdefault(a.name, [0, 0])
@@ -131,8 +134,9 @@ def search_terms(profile: dict) -> tuple[list[str], list[str]]:
                  if l.strip() and l.strip().lower() not in ("remote", "india")][:2]
     if config.JOB_COUNTRY == "in":
         # Jooble finds nothing for "Noida" etc. but does for "Delhi": also search the area's main city.
+        # Plain "Delhi" brings back jobs outside India, so name the country too.
         if any("delhi" in matcher.area_names(l) for l in locations):
-            locations.append("Delhi")
+            locations.append("New Delhi, India")
         locations.append("India")
     seen: set[str] = set()
     return queries, [l for l in locations if not (l.lower() in seen or seen.add(l.lower()))]
