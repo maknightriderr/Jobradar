@@ -46,6 +46,11 @@ class RunStats:
         return "; ".join(f"{k}: {v[0]} fetched / {v[1]} kept" for k, v in sorted(self.per_source.items()))
     messages: list[str] = field(default_factory=list)
 
+    def note(self, msg: str) -> None:
+        """Informational message: shown on the dashboard but does not mark the run as a problem."""
+        log.info(msg)
+        self.messages.append(msg)
+
     def warn(self, msg: str) -> None:
         log.warning(msg)
         self.messages.append(msg)
@@ -195,7 +200,7 @@ def _run(client: httpx.Client, conn, stats: RunStats) -> None:
     log.info("%d unscored recent jobs, %d shortlisted for AI scoring (%d outside your cities, %d below similarity %.2f)",
              len(candidates), len(shortlist), drops["location"], drops["similarity"], config.MIN_SIMILARITY)
     if candidates and not shortlist:
-        stats.warn(f"{len(candidates)} new jobs, none sent to AI: {drops['location']} outside your cities "
+        stats.note(f"{len(candidates)} new jobs, none sent to AI: {drops['location']} outside your cities "
                    f"({', '.join(profile.get('locations') or [])}), {drops['similarity']} not similar enough "
                    f"to your resume (below {config.MIN_SIMILARITY}).")
     for job in shortlist:
