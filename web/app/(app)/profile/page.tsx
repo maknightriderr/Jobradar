@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { api, useApi } from "@/lib/api";
 import { fmtDate, human } from "@/lib/format";
 import { Button, Card, ErrorNote, List, Notice, PageHeader, Spinner } from "@/components/ui";
@@ -98,7 +99,7 @@ export default function ProfilePage() {
               <List items={[...e.responsibilities, ...e.achievements]} />
             </div>
           ))}
-          {!p.employment.length && <p className="text-sm muted">Upload your resume in the Studio to extract your history.</p>}
+          {!p.employment.length && <p className="text-sm muted">No work history yet. <Link href="/studio" className="text-indigo-600 underline">Upload your resume in the Studio</Link> and your roles, skills and certifications will be extracted here for you to verify.</p>}
         </div>
       </Card>
     </>
