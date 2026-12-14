@@ -95,6 +95,19 @@ export default function SettingsPage() {
           )}
           <p className="mt-2 text-xs muted">“Configured” means credentials are present. Gmail shows “connected” only after a successful authorised test call.</p>
         </Card>
+        <Card title="Password">
+          <form className="space-y-2" onSubmit={async (e) => {
+            e.preventDefault();
+            const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+            setErr(null); setMsg(null);
+            try { await api("auth/change-password", { method: "POST", json: f }); setMsg("Password changed."); (e.target as HTMLFormElement).reset(); }
+            catch (x) { setErr((x as Error).message); }
+          }}>
+            <input name="current_password" type="password" autoComplete="current-password" required placeholder="Current password" className="input" aria-label="Current password" />
+            <input name="new_password" type="password" autoComplete="new-password" required minLength={12} placeholder="New password (12+ characters)" className="input" aria-label="New password" />
+            <Button type="submit" variant="ghost">Change password</Button>
+          </form>
+        </Card>
         <Card title="Your data">
           <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={exportData}>Export my data (JSON)</Button><Button variant="danger" onClick={deleteData}>Delete my career data</Button></div>
         </Card>

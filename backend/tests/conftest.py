@@ -1,13 +1,14 @@
 """Test fixtures. Integration tests run against a real PostgreSQL (with pgvector): set TEST_DATABASE_URL."""
 
 import os
+import secrets
 
 import pytest
 
 TEST_DB = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres@localhost:5433/careeros_test")
 os.environ["DATABASE_URL"] = TEST_DB
 os.environ.setdefault("ENVIRONMENT", "test")
-os.environ.setdefault("SECRET_KEY", "test-secret-key-test-secret-key-0123456789")
+os.environ.setdefault("SECRET_KEY", secrets.token_urlsafe(48))  # random per run; never a committed value
 os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "")
 for k in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "JSEARCH_API_KEY", "ADZUNA_APP_ID", "JOOBLE_API_KEY",
           "OWNER_EMAIL", "OWNER_PASSWORD", "TELEGRAM_BOT_TOKEN", "SMTP_USER"):
