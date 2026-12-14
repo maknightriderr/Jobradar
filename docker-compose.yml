@@ -1,0 +1,50 @@
+# Local development stack: PostgreSQL + pgvector, Redis, API, worker and the Next.js dashboard.
+#   cp backend/.env.example backend/.env   (fill in what you have; nothing here is a real secret)
+#   docker compose up --build
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: careeros
+      POSTGRES_PASSWORD: careeros-local-only
+      POSTGRES_DB: careeros
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U careeros"]
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  api:
+    build: ./backend
+    env_file: [./backend/.env]
+    environment:
+      SERVICE_ROLE: api
+      DATABASE_URL: postgresql://careeros:careeros-local-only@db:5432/careeros
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+  worker:
+    build: ./backend
+    env_file: [./backend/.env]
+    environment:
+      SERVICE_ROLE: worker
+      DATABASE_URL: postgresql://careeros:careeros-local-only@db:5432/careeros
+      REDIS_URL: redis://redis:6379/0
+      ENABLE_INTERNAL_SCHEDULER: "true"
+    depends_on: [api]
+  web:
+    image: node:20-alpine
+    working_dir: /web
+    command: sh -c "npm ci && npm run dev -- -H 0.0.0.0"
+    environment:
+      BACKEND_URL: http://api:8000
+    volumes: ["./web:/web", "/web/node_modules"]
+    ports: ["3000:3000"]
+    depends_on: [api]
+volumes:
+  pgdata:

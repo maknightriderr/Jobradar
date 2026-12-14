@@ -1,0 +1,8 @@
+line-length = 120
+target-version = "py312"
+[lint]
+select = ["E", "F", "W", "B", "S"]
+# B008: FastAPI Depends() defaults; E741: short loop names; S101: asserts in tests; B904: HTTP errors intentionally hide internals
+ignore = ["B008", "E741", "B904", "S101", "S311", "S603", "S607", "E501"]
+[lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S108"]
