@@ -82,3 +82,39 @@ def contains_term(haystack_norm: str, term: str) -> bool:
     if not t:
         return False
     return re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", haystack_norm) is not None
+
+
+_ACRONYMS = {"sla", "slas", "kpi", "kpis", "itil", "oss", "bss", "oss/bss", "pmo", "raci", "crm", "erp", "saas", "sdlc",
+             "ai", "ml", "it", "pmp", "safe", "csm", "psm", "togaf", "cobit", "rfp", "sow", "p&l", "qa", "uat", "api",
+             "5g", "4g", "lte", "nfv", "sdn", "b.tech", "mba", "ci/cd", "devops", "jira"}
+_DISPLAY = {"devops": "DevOps", "jira": "Jira", "b.tech": "B.Tech", "safe": "SAFe", "ci/cd": "CI/CD"}
+
+
+def display_term(term: str) -> str:
+    """Human casing for skill/keyword terms: 'oss/bss' -> 'OSS/BSS', 'stakeholder management' -> 'Stakeholder Management'."""
+    t = (term or "").strip()
+    if not t or any(c.isupper() for c in t):
+        return t  # already cased by a person or the source
+    words = []
+    for w in t.split(" "):
+        lw = w.lower()
+        words.append(_DISPLAY.get(lw) or (lw.upper() if lw in _ACRONYMS else "/".join(
+            p.upper() if p in _ACRONYMS else p.capitalize() for p in lw.split("/"))))
+    return " ".join(words)
+
+
+def tidy_terms(terms: list[str], limit: int | None = None) -> list[str]:
+    """De-duplicate, drop fragments contained in a longer listed term ('escalation' vs 'escalation management')
+    and generic one-word fragments, then apply display casing."""
+    seen: dict[str, str] = {}  # normalized -> original
+    for t in terms:
+        n = normalize(t)
+        if n and n not in seen:
+            seen[n] = t.strip()
+    generic = {"customer", "lead", "leadership", "manager", "management", "delivery", "project", "team", "client"}
+    out = []
+    for n, original in seen.items():
+        if n in generic or any(n != o and contains_term(o, n) for o in seen):
+            continue
+        out.append(display_term(original))
+    return out[:limit] if limit else out

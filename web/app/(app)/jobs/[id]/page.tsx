@@ -1,120 +1,90 @@
-import { notFound } from "next/navigation";
-import { sql, type MatchRow } from "@/lib/db";
-import { saveNotes } from "@/lib/actions";
-import { sourceLabel, timeAgo } from "@/lib/format";
-import { ScoreBadge, VerdictChip } from "@/components/MatchCard";
-import { StatusSelect } from "@/components/StatusSelect";
+"use client";
 
-type Detail = Partial<MatchRow> & {
-  job_id: string;
-  title: string;
-  company: string | null;
-  location: string | null;
-  url: string;
-  source: string;
-  description: string;
-  salary: string | null;
-  posted_at: Date | null;
-  fetched_at: Date;
-  is_remote: boolean;
-  status: MatchRow["status"];
-  notes: string | null;
+import Link from "next/link";
+import { use, useState } from "react";
+import { ShieldAlert } from "lucide-react";
+import { api, useApi } from "@/lib/api";
+import { experience, fmtDate, human } from "@/lib/format";
+import type { MatchDetail } from "@/lib/types";
+import { CompanyResearch, type Research } from "@/components/CompanyResearch";
+import { MatchBreakdown } from "@/components/MatchBreakdown";
+import { Button, Card, ErrorNote, Notice, PageHeader, Spinner, StateBadge } from "@/components/ui";
+
+type JobDetail = {
+  id: number; title: string; company_name: string; location: string | null; work_arrangement: string; description: string;
+  experience_min: number | null; experience_max: number | null; salary_text: string | null; posted_at: string | null;
+  first_seen_at: string; retrieved_at: string; url: string; apply_url: string; source: string; publisher: string | null;
+  is_active: boolean; injection_flags: string[]; match: MatchDetail | null;
+  application: { id: number; state: string } | null; company_research: Research | null;
+  career_gaps: { skill: string; classification: string; evidence: string; recommendation: string }[];
+  duplicates: { id: number; url: string; reason: string }[];
 };
 
-export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  if (!/^\d{1,18}$/.test(id)) notFound();
-  const [job] = await sql<Detail[]>`
-    select j.id as job_id, j.title, j.company, j.location, j.url, j.source, j.description, j.salary,
-           j.posted_at, j.fetched_at, j.is_remote,
-           m.score, m.verdict, m.why_fit, m.matched_skills, m.missing_skills, m.resume_tips,
-           a.status, a.notes
-    from jobs j
-    left join matches m on m.job_id = j.id
-    left join applications a on a.job_id = j.id
-    where j.id = ${id}`;
-  if (!job) notFound();
+export default function JobPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const { data: j, error, loading, reload } = useApi<JobDetail>(`jobs/${id}`);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
 
+  async function act(kind: "prepare" | "rescore") {
+    setBusy(kind); setErr(null); setMsg(null);
+    try {
+      if (kind === "prepare") {
+        await api("applications/prepare", { method: "POST", json: { job_id: Number(id) } });
+        setMsg("Preparation started. The package will appear in the Approval Center when ready.");
+      } else {
+        await api(`jobs/${id}/rescore`, { method: "POST" });
+        setMsg("Re-scoring queued.");
+      }
+      reload();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
+  }
+
+  if (loading && !j) return <Spinner />;
+  if (!j) return <ErrorNote error={error} />;
   return (
-    <div className="space-y-5">
-      <div className="card flex flex-wrap items-start gap-4">
-        {job.score != null && <ScoreBadge score={job.score} large />}
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold">{job.title}</h1>
-            {job.verdict && <VerdictChip verdict={job.verdict} />}
-          </div>
-          <p className="muted text-sm">
-            {[job.company, job.location, job.is_remote && "Remote", job.salary, sourceLabel(job.source), timeAgo(job.posted_at ?? job.fetched_at)]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          <div className="flex flex-wrap items-center gap-2 pt-2">
-            <a href={job.url} target="_blank" rel="noopener noreferrer" className="btn">
-              Apply on site ↗
-            </a>
-            <StatusSelect jobId={job.job_id} status={job.status} />
-          </div>
+    <>
+      <PageHeader title={j.title} subtitle={<>{j.company_name} · {j.location ?? "Location not stated"} · {human(j.work_arrangement)}</>}
+        actions={<>
+          <a className="btn-ghost" href={j.url} target="_blank" rel="noopener noreferrer nofollow">Original listing ↗</a>
+          <Button variant="ghost" busy={busy === "rescore"} onClick={() => act("rescore")}>Re-score</Button>
+          {j.application ? <Link className="btn" href={`/approvals/${j.application.id}`}>Open application</Link>
+            : <Button busy={busy === "prepare"} disabled={!j.match?.qualifies} title={j.match?.qualifies ? undefined : "Only jobs at or above your threshold can be prepared"} onClick={() => act("prepare")}>Prepare application</Button>}
+        </>} />
+      <div className="mb-4 space-y-2">
+        <ErrorNote error={err} />
+        {msg && <Notice tone="good">{msg}</Notice>}
+        {j.injection_flags?.length > 0 && <Notice tone="warn"><ShieldAlert className="mr-1 inline h-4 w-4" />This listing contains text that tries to instruct AI systems ({j.injection_flags.join("; ")}). It was treated as untrusted data and scored by rules only.</Notice>}
+        {!j.is_active && <Notice tone="warn">This job appears to be closed.</Notice>}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          {j.match ? <MatchBreakdown m={j.match} /> : <Card title="Match score"><p className="text-sm muted">Not scored yet.</p></Card>}
+          <Card title="Job description"><div className="max-h-[32rem] overflow-y-auto whitespace-pre-wrap text-sm">{j.description}</div></Card>
+        </div>
+        <div className="space-y-4">
+          <Card title="Details">
+            <dl className="grid grid-cols-2 gap-1 text-sm">
+              <dt className="muted">Experience</dt><dd>{experience(j.experience_min, j.experience_max)}</dd>
+              <dt className="muted">Salary</dt><dd>{j.salary_text ?? "Not stated"}</dd>
+              <dt className="muted">Posted</dt><dd>{fmtDate(j.posted_at)}</dd>
+              <dt className="muted">Retrieved</dt><dd>{fmtDate(j.retrieved_at, true)}</dd>
+              <dt className="muted">Source</dt><dd>{j.source}{j.publisher ? ` (${j.publisher})` : ""}</dd>
+              <dt className="muted">Application</dt><dd>{j.application ? <StateBadge state={j.application.state} /> : "Not started"}</dd>
+            </dl>
+            {!!j.duplicates.length && <p className="mt-2 text-xs muted">Also listed at {j.duplicates.length} other source(s); merged as duplicates.</p>}
+          </Card>
+          <CompanyResearch r={j.company_research} />
+          <Card title="Career gaps for this job">
+            {j.career_gaps.length ? (
+              <ul className="space-y-2 text-sm">{j.career_gaps.map((g, i) => (
+                <li key={i}><span className="font-medium">{g.skill}</span> <span className="chip bg-slate-100 dark:bg-slate-800">{human(g.classification)}</span><p className="text-xs muted">{g.recommendation}</p></li>
+              ))}</ul>
+            ) : <p className="text-sm muted">No gap analysis yet.</p>}
+          </Card>
         </div>
       </div>
-
-      {job.score == null ? (
-        <p className="card muted">This job hasn&apos;t been scored by the AI yet.</p>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          <section className="card space-y-2 md:col-span-2">
-            <h2 className="font-semibold">Why this verdict</h2>
-            <p className="text-sm">{job.why_fit}</p>
-          </section>
-          <section className="card space-y-2">
-            <h2 className="font-semibold text-emerald-700 dark:text-emerald-400">Skills you have</h2>
-            <div className="flex flex-wrap gap-1.5">
-              {job.matched_skills?.map((s) => (
-                <span key={s} className="chip bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                  {s}
-                </span>
-              ))}
-            </div>
-          </section>
-          <section className="card space-y-2">
-            <h2 className="font-semibold text-amber-700 dark:text-amber-400">Skills to improve</h2>
-            <div className="flex flex-wrap gap-1.5">
-              {job.missing_skills?.length ? (
-                job.missing_skills.map((s) => (
-                  <span key={s} className="chip bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                    {s}
-                  </span>
-                ))
-              ) : (
-                <span className="text-sm muted">No major gaps</span>
-              )}
-            </div>
-          </section>
-          {job.resume_tips && job.resume_tips.length > 0 && (
-            <section className="card space-y-2 md:col-span-2">
-              <h2 className="font-semibold">Tailor your resume for this job</h2>
-              <ul className="list-disc space-y-1 pl-5 text-sm">
-                {job.resume_tips.map((t) => (
-                  <li key={t}>{t}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
-      )}
-
-      <form action={saveNotes.bind(null, job.job_id)} className="card space-y-2">
-        <label htmlFor="notes" className="font-semibold">
-          Notes
-        </label>
-        <textarea id="notes" name="notes" rows={3} defaultValue={job.notes ?? ""} className="input" placeholder="Recruiter name, referral, interview dates…" />
-        <button className="btn-ghost">Save notes</button>
-      </form>
-
-      <section className="card space-y-2">
-        <h2 className="font-semibold">Job description</h2>
-        <div className="whitespace-pre-line text-sm leading-relaxed">{job.description || "No description provided by the source."}</div>
-      </section>
-    </div>
+    </>
   );
 }

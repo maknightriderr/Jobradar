@@ -16,7 +16,7 @@ from app.services.guards import UNTRUSTED_RULES, detect_injection, grounding_vio
 from app.services.llm import LLMError
 from app.services.profile import get_profile, master_resume, match_threshold, profile_brief, user_settings, \
     verified_sources
-from app.services.text import contains_term, normalize, sha256
+from app.services.text import contains_term, normalize, sha256, tidy_terms
 
 DRAFT_BANNER = "DRAFT – job-specific resume generated for review. Not your approved master resume."
 
@@ -112,7 +112,7 @@ class ResumeOptimizationAgent(Agent):
         base_skills = [s.name for s in profile.skills]
         skills = [s for s in base_skills if any(normalize(t) in normalize(s) or normalize(s) in normalize(t)
                                                 for t in terms)] + [s for s in base_skills]
-        skills = list(dict.fromkeys(skills))[:14]
+        skills = tidy_terms(skills, 14)
         roles = {i: _rank_bullets(list(e.responsibilities) + list(e.achievements), terms)[:8]
                  for i, e in enumerate(profile.employment)}
         summary = (f"{profile.current_title or 'Delivery leader'}"
@@ -239,7 +239,7 @@ class CoverLetterAgent(Agent):
         if not paragraphs:
             years = f" with {float(profile.total_experience_years):g} years of experience" \
                 if profile.total_experience_years else ""
-            strengths = ", ".join((ms.relevant_skills if ms else [])[:4]) or "project and delivery management"
+            strengths = ", ".join(tidy_terms(ms.relevant_skills if ms else [], 4)) or "project and delivery management"
             paragraphs = [
                 f"I am writing to apply for the {job.title} position at {job.company_name}.",
                 f"As a {profile.current_title or 'delivery professional'}{years}, my background covers {strengths}. "

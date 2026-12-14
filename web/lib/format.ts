@@ -1,29 +1,37 @@
-export function timeAgo(d: Date | null): string {
-  if (!d) return "";
-  const mins = Math.round((Date.now() - new Date(d).getTime()) / 60000);
-  if (mins < 60) return `${Math.max(mins, 1)}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
+export function fmtDate(v?: string | null, withTime = false): string {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: withTime ? undefined : "numeric",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
 }
 
-export function scoreColor(score: number): string {
-  if (score >= 80) return "bg-emerald-600 text-white";
-  if (score >= 60) return "bg-amber-500 text-white";
-  if (score >= 40) return "bg-orange-400 text-white";
-  return "bg-zinc-400 text-white";
+export function ago(v?: string | null): string {
+  if (!v) return "—";
+  const s = (Date.now() - new Date(v).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
 }
 
-export function sourceLabel(source: string): string {
-  const [api, publisher] = source.split(":");
-  return publisher ? `${publisher} (via ${api})` : api;
+export function experience(min?: number | null, max?: number | null): string {
+  if (min == null && max == null) return "—";
+  if (min != null && max != null) return `${min}–${max} yrs`;
+  return min != null ? `${min}+ yrs` : `≤${max} yrs`;
 }
 
-export function learnLinks(skill: string) {
-  const q = encodeURIComponent(skill);
-  return [
-    { label: "YouTube", href: `https://www.youtube.com/results?search_query=${q}+full+course` },
-    { label: "freeCodeCamp", href: `https://www.freecodecamp.org/news/search/?query=${q}` },
-    { label: "Coursera (audit free)", href: `https://www.coursera.org/search?query=${q}&isFree=true` },
-  ];
+export function human(s?: string | null): string {
+  if (!s) return "—";
+  return s.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+}
+
+export function ms(v?: number | null): string {
+  if (v == null) return "—";
+  return v < 1000 ? `${v} ms` : `${(v / 1000).toFixed(1)} s`;
 }

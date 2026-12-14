@@ -213,3 +213,11 @@ def test_scan_slots():
     assert [s for s, _ in due_slots(datetime(2026, 1, 5, 8, 59, tzinfo=ist))] == []
     assert [s for s, _ in due_slots(datetime(2026, 1, 5, 9, 0, tzinfo=ist))] == ["morning"]
     assert {s for s, _ in due_slots(datetime(2026, 1, 5, 23, 0, tzinfo=ist))} == {"morning", "evening"}
+
+
+def test_tidy_terms_casing_and_fragments():
+    from app.services.text import tidy_terms
+
+    out = tidy_terms(["customer", "customer engagement", "escalation", "escalation management", "itil", "oss/bss",
+                      "sla", "Stakeholder Management", "lead"])
+    assert out == ["Customer Engagement", "Escalation Management", "ITIL", "OSS/BSS", "SLA", "Stakeholder Management"]
