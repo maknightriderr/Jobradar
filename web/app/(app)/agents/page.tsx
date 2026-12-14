@@ -59,7 +59,7 @@ export default function Agents() {
     catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); }
   }
   async function retry(id: number) {
-    try { await api(`agents/tasks/${id}/retry`, { method: "POST" }); reloadTasks(); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    try { await api(`agents/tasks/${id}/retry`, { method: "POST" }); setMsg({ ok: true, text: `Task #${id} queued for retry. The worker picks it up within a few seconds.` }); reloadTasks(); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   }
 
   return (
@@ -123,7 +123,7 @@ export default function Agents() {
               <td className="px-3 py-2">{t.cost_usd ? `$${Number(t.cost_usd).toFixed(4)}` : "—"}</td>
               <td className="px-3 py-2">{t.parent_task_id ? <button className="text-indigo-600" onClick={() => setOpen(t.parent_task_id!)}>#{t.parent_task_id}</button> : "—"}</td>
               <td className="max-w-xs truncate px-3 py-2 text-xs text-rose-600" title={t.error ?? ""}>{t.error}</td>
-              <td className="px-3 py-2">{t.status === "failed" && <button className="text-sm text-indigo-600" onClick={() => retry(t.id)}>Retry</button>}</td>
+              <td className="px-3 py-2">{t.status === "failed" && <Button variant="ghost" onClick={() => retry(t.id)}>Retry</Button>}</td>
             </tr>
           ))}
         </Table>

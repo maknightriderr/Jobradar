@@ -40,7 +40,7 @@ function Gmail() {
 
   async function act(path: string, ok: string) {
     setErr(null); setMsg(null);
-    try { const r = await api<{ authorization_url?: string }>(path, { method: "POST" }); if (r.authorization_url) { window.location.href = r.authorization_url; return; } setMsg(ok); reload(); reloadMails(); }
+    try { const r = await api<{ authorization_url?: string }>(path, { method: "POST" }); if (r.authorization_url) { setMsg("Opening Google sign-in…"); window.location.href = r.authorization_url; await new Promise(() => {}); } setMsg(ok); reload(); reloadMails(); }
     catch (e) { setErr((e as Error).message); }
   }
   const connected = c?.status === "connected";

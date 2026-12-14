@@ -55,7 +55,7 @@ function Versions({ r, onChange }: { r: ResumeRow; onChange: () => void }) {
               <a className="text-xs text-indigo-600" href={`/api/backend/resume-versions/${v.id}/download?fmt=docx`}><Download className="inline h-3 w-3" /> DOCX</a>
               <a className="text-xs text-indigo-600" href={`/api/backend/resume-versions/${v.id}/download?fmt=pdf`}>PDF</a>
               {v.file_name && r.kind === "original_master" && <a className="text-xs text-indigo-600" href={`/api/backend/resume-versions/${v.id}/download?fmt=original`}>Original file</a>}
-              {["approved_master", "original_master"].includes(r.kind) && r.current_version?.id !== v.id && <button className="text-xs text-indigo-600" onClick={() => restore(v.id)}>Make master</button>}
+              {["approved_master", "original_master"].includes(r.kind) && r.current_version?.id !== v.id && <Button variant="ghost" onClick={() => restore(v.id)}>Make master</Button>}
             </span>
           </li>
         ))}

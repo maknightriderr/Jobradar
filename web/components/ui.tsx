@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { human } from "@/lib/format";
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -121,12 +121,24 @@ export function Table({ head, children, empty }: { head: ReactNode[]; children: 
 }
 
 export function Button({ children, onClick, busy, variant = "primary", type = "button", disabled, title }: {
-  children: ReactNode; onClick?: () => void; busy?: boolean; variant?: "primary" | "ghost" | "danger"; type?: "button" | "submit"; disabled?: boolean; title?: string;
+  children: ReactNode; onClick?: () => unknown; busy?: boolean; variant?: "primary" | "ghost" | "danger"; type?: "button" | "submit"; disabled?: boolean; title?: string;
 }) {
+  // Every button shows a spinner and ignores further clicks while its action runs, so a slow request
+  // never looks like a missed click and can never be fired twice.
+  const [running, setRunning] = useState(false);
   const cls = variant === "primary" ? "btn" : variant === "danger" ? "btn bg-rose-600 hover:bg-rose-700" : "btn-ghost";
+  const active = busy || running;
+  const handle = onClick && (async () => {
+    if (running) return;
+    const r = onClick();
+    if (r && typeof (r as Promise<unknown>).then === "function") {
+      setRunning(true);
+      try { await r; } finally { setRunning(false); }
+    }
+  });
   return (
-    <button type={type} className={cls} onClick={onClick} disabled={busy || disabled} title={title}>
-      {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+    <button type={type} className={cls} onClick={handle} disabled={active || disabled} aria-busy={active || undefined} title={title}>
+      {active && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
       {children}
     </button>
   );
