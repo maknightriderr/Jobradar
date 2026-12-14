@@ -6,6 +6,8 @@ from app.application_engine.submission import confirm_user_submission, submit
 from app.application_engine.workflow import S, approve
 from app.models import Application, ApplicationDocument, ApplicationFormAnswer, ApprovalRecord, Job, JobMatchScore, \
     Notification, Resume, ResumeVersion
+from app.models import AgentTask
+from app.orchestrator import runner
 from app.orchestrator.runner import run_inline, run_pending_now
 from app.orchestrator.workflows import create_application
 from tests.conftest import make_job
@@ -210,3 +212,46 @@ def test_drain_runs_queued_tasks(db, owner, profile):
     db.expire_all()
     assert db.scalar(select(JobMatchScore).where(JobMatchScore.job_id == job.id)) is not None
     assert db.get(Job, job.id) is not None
+
+
+def test_inline_task_is_not_stolen_by_worker(db, owner, profile):
+    """Regression: a worker polling the queue must not grab a task that run_inline just created."""
+    from app.orchestrator.runner import claim_next
+
+    job = make_job(db)
+    db.commit()
+    real_execute = runner.execute
+
+    def execute_after_worker_poll(task_id):
+        assert claim_next("worker-test") is None  # the inline task is invisible to workers
+        return real_execute(task_id)
+
+    runner.execute = execute_after_worker_poll
+    try:
+        out = run_inline("job_matching", {"job_id": job.id, "user_id": owner.id}, idempotency_key="race1")
+    finally:
+        runner.execute = real_execute
+    assert "total_score" in out or out
+
+
+def test_inline_waits_for_worker_already_running_same_task(db, owner, profile):
+    """If a worker already claimed the task, run_inline waits for its result instead of failing."""
+    import threading
+
+    from app.orchestrator.runner import claim_next, enqueue
+
+    job = make_job(db)
+    enqueue(db, "job_matching", {"job_id": job.id, "user_id": owner.id}, idempotency_key="race2")
+    db.commit()
+    tid = claim_next("worker-test")
+    assert tid is not None
+    t = threading.Timer(1.0, runner.execute, args=[tid])
+    t.start()
+    try:
+        out = run_inline("job_matching", {"job_id": job.id, "user_id": owner.id}, idempotency_key="race2")
+    finally:
+        t.join()
+    assert out
+    task = db.get(AgentTask, tid)
+    db.refresh(task)
+    assert task.status == "succeeded" and task.attempts == 1  # ran once, by the worker

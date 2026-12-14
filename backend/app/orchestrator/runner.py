@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import time
 import traceback
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, ValidationError
@@ -49,19 +50,23 @@ def sync_definitions(db: Session) -> None:
 
 def enqueue(db: Session, agent_key: str, payload: dict | BaseModel, *, idempotency_key: str,
             run_id: str | None = None, job_id: int | None = None, application_id: int | None = None,
-            parent_task_id: int | None = None, delay_sec: int = 0) -> AgentTask:
+            parent_task_id: int | None = None, delay_sec: int = 0, claim_as: str | None = None) -> AgentTask:
+    """Insert a task once per idempotency key. With claim_as, a newly created task is inserted already
+    running and locked by that caller, so no worker can pick it up in between (used by run_inline)."""
     _load()
     agent = REGISTRY[agent_key]
     data = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else agent.Input(**payload).model_dump(
         mode="json")
+    now = datetime.now(timezone.utc)
+    claim = dict(status="running", locked_by=claim_as, locked_at=now, started_at=now, attempts=1) if claim_as else {}
     stmt = insert(AgentTask).values(
         agent_key=agent_key, idempotency_key=idempotency_key[:200], input=data, run_id=run_id, job_id=job_id,
         application_id=application_id, parent_task_id=parent_task_id, max_attempts=agent.max_attempts,
-        scheduled_for=datetime.now(timezone.utc) + timedelta(seconds=delay_sec),
+        scheduled_for=now + timedelta(seconds=delay_sec), **claim,
     ).on_conflict_do_nothing(index_elements=["idempotency_key"]).returning(AgentTask.id)
     new_id = db.execute(stmt).scalar()
     task = db.scalar(select(AgentTask).where(AgentTask.idempotency_key == idempotency_key[:200]))
-    if new_id:
+    if new_id and not claim_as:
         db.flush()
         _wake()
     return task
@@ -172,28 +177,39 @@ def run_inline(agent_key: str, payload: dict | BaseModel, *, idempotency_key: st
     """Run an agent synchronously as a tracked task (used inside workflows / LangGraph nodes).
 
     If a task with this idempotency key already succeeded, its stored output is returned without
-    re-running: this is what makes an interrupted workflow resume where it stopped.
+    re-running: this is what makes an interrupted workflow resume where it stopped. If a worker is
+    already running the same task, this waits for its result instead of running it twice.
     """
+    me = f"inline:{uuid.uuid4().hex[:12]}"
     with SessionLocal() as db:
         task = enqueue(db, agent_key, payload, idempotency_key=idempotency_key, run_id=run_id, job_id=job_id,
-                       application_id=application_id, parent_task_id=parent_task_id)
+                       application_id=application_id, parent_task_id=parent_task_id, claim_as=me)
         db.commit()
-        task_id, status = task.id, task.status
-        if status == "succeeded":
+        task_id = task.id
+        if task.status == "succeeded":
             return task.output or {}
+        claimed = task.status == "running" and task.locked_by == me
+    agent = REGISTRY[agent_key]
     last: AgentTask | None = None
-    for _ in range(REGISTRY[agent_key].max_attempts):
-        with SessionLocal() as db:
-            n = db.execute(update(AgentTask).where(AgentTask.id == task_id,
-                                                   AgentTask.status.in_(["queued", "retrying", "failed"]))
-                           .values(status="running", locked_by="inline", locked_at=datetime.now(timezone.utc),
-                                   started_at=datetime.now(timezone.utc), attempts=AgentTask.attempts + 1))
-            db.commit()
+    for _ in range(agent.max_attempts):
+        if not claimed:
+            with SessionLocal() as db:
+                n = db.execute(update(AgentTask).where(AgentTask.id == task_id,
+                                                       AgentTask.status.in_(["queued", "retrying", "failed"]))
+                               .values(status="running", locked_by=me, locked_at=datetime.now(timezone.utc),
+                                       started_at=datetime.now(timezone.utc), attempts=AgentTask.attempts + 1))
+                db.commit()
             if not n.rowcount:
-                t = db.get(AgentTask, task_id)
+                t = _wait_while_running(task_id, agent.timeout_sec + 60)
                 if t.status == "succeeded":
                     return t.output or {}
-                raise RuntimeError(f"Task {task_id} is being run by {t.locked_by}")
+                if t.status == "running":
+                    raise RuntimeError(f"Task {task_id} is still running elsewhere ({t.locked_by})")
+                last = t
+                if t.status == "failed" and t.attempts >= t.max_attempts:
+                    break
+                continue
+        claimed = False
         last = execute(task_id)
         if last.status == "succeeded":
             return last.output or {}
@@ -203,6 +219,18 @@ def run_inline(agent_key: str, payload: dict | BaseModel, *, idempotency_key: st
             db.execute(update(AgentTask).where(AgentTask.id == task_id).values(scheduled_for=datetime.now(timezone.utc)))
             db.commit()
     raise RuntimeError(f"{agent_key} failed: {last.error if last else 'unknown error'}")
+
+
+def _wait_while_running(task_id: int, timeout_sec: float) -> AgentTask:
+    """Poll a task another process is running until it leaves the running state (or the timeout passes)."""
+    deadline = time.monotonic() + timeout_sec
+    while True:
+        with SessionLocal() as db:
+            t = db.get(AgentTask, task_id)
+            db.expunge(t)
+        if t.status != "running" or time.monotonic() >= deadline:
+            return t
+        time.sleep(0.5)
 
 
 def run_pending_now(max_tasks: int = 100, worker_id: str = "inline-drain") -> int:
