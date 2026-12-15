@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     jsearch_api_key: str = ""
     # Copy these from the RapidAPI playground code snippet if your subscription uses a different host/path.
     jsearch_api_host: str = "jsearch.p.rapidapi.com"
-    jsearch_search_path: str = "/search"
+    jsearch_search_path: str = "/search-v2"
     adzuna_app_id: str = ""
     adzuna_app_key: str = ""
     jooble_api_key: str = ""
