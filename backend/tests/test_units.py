@@ -234,3 +234,13 @@ def test_source_error_includes_provider_message_but_not_key():
     msg = _describe(httpx.HTTPStatusError("404", request=req, response=resp))
     assert "404" in msg and "API doesn't exists" in msg and "jsearch.p.rapidapi.com/search" in msg
     assert "secret-key-value" not in msg
+
+
+def test_jsearch_parses_old_and_new_response_shapes():
+    from app.integrations.job_sources.adapters import jsearch_jobs
+
+    job = {"job_id": "1", "job_title": "Customer Project Manager"}
+    assert jsearch_jobs({"data": [job]}) == [job]
+    assert jsearch_jobs({"data": {"jobs": [job], "cursor": "abc"}}) == [job]
+    assert jsearch_jobs({"status": "OK", "data": None}) == []
+    assert jsearch_jobs({"data": {"cursor": "x"}}) == []

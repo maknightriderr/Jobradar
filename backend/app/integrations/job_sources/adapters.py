@@ -6,6 +6,14 @@ from app.integrations.job_sources.base import (
 )
 
 
+def jsearch_jobs(payload: dict) -> list[dict]:
+    """JSearch returns either {"data": [jobs]} (older API) or {"data": {"jobs": [jobs], "cursor": ...}}."""
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(data, dict):
+        data = data.get("jobs")
+    return [d for d in data or [] if isinstance(d, dict)]
+
+
 class JSearch(Adapter):
     key = "jsearch"
     name = "JSearch (Google for Jobs)"
@@ -23,12 +31,13 @@ class JSearch(Adapter):
         host = s.jsearch_api_host.strip().removeprefix("https://").strip("/")
         path = "/" + s.jsearch_search_path.strip().lstrip("/")
         r = client.get(f"https://{host}{path}",
-                       params={"query": q, "page": 1, "num_pages": 1, "date_posted": date_posted, "country": "in"},
+                       params={"query": q, "num_pages": 1, "date_posted": date_posted, "country": "in", "language": "en"},
                        headers={"X-RapidAPI-Key": s.jsearch_api_key, "X-RapidAPI-Host": host})
         r.raise_for_status()
         out = []
-        for d in r.json().get("data") or []:
-            loc = ", ".join(p for p in (d.get("job_city"), d.get("job_state"), d.get("job_country")) if p)
+        for d in jsearch_jobs(r.json()):
+            loc = ", ".join(p for p in (d.get("job_city"), d.get("job_state"), d.get("job_country")) if p) \
+                or d.get("job_location") or ""
             out.append(RawJob(
                 source_key=self.key, publisher=d.get("job_publisher"), external_id=d.get("job_id"),
                 title=d.get("job_title") or "", company=d.get("employer_name") or "", location=loc,
