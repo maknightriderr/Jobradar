@@ -246,7 +246,7 @@ def list_resumes(user: User = Depends(current_user), db: Session = Depends(get_d
     for r in db.scalars(select(Resume).where(Resume.user_id == user.id).order_by(Resume.kind, Resume.id)):
         cur = db.get(ResumeVersion, r.current_version_id) if r.current_version_id else None
         out.append({**to_dict(r), "current_version": to_dict(cur, {"content_text", "content_json"}),
-                    "is_draft": r.kind in ("job_draft", "role_variant")})
+                    "is_draft": r.kind in ("job_draft", "role_variant", "builder_draft")})
     return out
 
 

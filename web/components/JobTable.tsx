@@ -20,7 +20,8 @@ export function JobTable({ jobs }: { jobs: JobRow[] }) {
           <td className="px-3 py-2">{j.location ?? "—"}</td>
           <td className="px-3 py-2 whitespace-nowrap">{experience(j.experience_min, j.experience_max)}</td>
           <td className="px-3 py-2">{j.salary_text ?? <span className="muted">Not stated</span>}</td>
-          <td className="px-3 py-2"><ScoreBadge score={j.match?.score} /></td>
+          <td className="px-3 py-2"><ScoreBadge score={j.match?.score} />
+            {j.match?.why_not && <div className="mt-1 max-w-[14rem] text-xs muted" title={j.match.why_not}>Why not: {j.match.why_not}</div>}</td>
           <td className="px-3 py-2 whitespace-nowrap">{fmtDate(j.posted_at ?? j.first_seen_at)}</td>
           <td className="px-3 py-2 text-xs">{j.source}{j.publisher ? ` · ${j.publisher}` : ""}</td>
           <td className="px-3 py-2">{j.application ? <StateBadge state={j.application.state} /> : <span className="text-xs muted">{human(j.status)}</span>}</td>

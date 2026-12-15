@@ -292,4 +292,7 @@ def test_ingest_skips_irrelevant_titles_but_keeps_manual(db, owner, profile):
                         target_roles=["Customer Project Manager"])
     db.commit()
     assert stats.rejected_irrelevant == 2
+    assert stats.skipped_counts == {"jsearch": {"not_relevant": 2}}
+    assert {i["title"] for i in stats.skipped} == {"Project Manager - Civil", "Staff Manager"}
+    assert all(i["reason"] for i in stats.skipped)
     assert sorted(j.title for j in new) == ["Customer Project Manager", "Staff Manager"]

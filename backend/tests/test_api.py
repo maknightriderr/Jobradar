@@ -136,3 +136,60 @@ def test_security_headers(client):
     r = client.get("/health")
     assert r.headers.get("x-content-type-options") == "nosniff"
     assert "x-frame-options" in {k.lower() for k in r.headers}
+
+
+def test_resume_builder_uses_only_profile_and_never_changes_master_without_confirmation(client, db, owner, profile):
+    from app.services.profile import master_resume
+
+    h = _login(client)
+    before = master_resume(db, owner.id)[1].content_text
+    r = client.get("/api/v1/resume-builder", headers=h)
+    assert r.status_code == 200, r.text
+    text = r.json()["built"]["text"]
+    assert "Asha Verma" in text and "TelcoCorp" in text and "ITIL Foundation" in text
+    assert "asha@example.com" in text  # contact line comes from the master resume
+    # Built text contains nothing that is not in the verified profile.
+    assert client.post("/api/v1/resume-builder/check", json={"text": text}, headers=h).json()["unverified"] == []
+    # Saving creates a draft only.
+    r = client.post("/api/v1/resume-builder/save", json={"text": text + "\n• Cut costs by 37% across 12 accounts\n"},
+                    headers=h)
+    assert r.status_code == 200, r.text
+    draft = r.json()["draft"]
+    assert draft["is_draft"] is True and r.json()["unverified"]  # the invented figures are flagged
+    db.expire_all()
+    assert master_resume(db, owner.id)[1].content_text == before
+    # Making it the master needs explicit confirmation, and unverified facts need a separate acknowledgement.
+    url = f"/api/v1/resume-builder/{draft['id']}/make-master"
+    assert client.post(url, json={}, headers=h).status_code == 400
+    assert client.post(url, json={"confirm": True}, headers=h).status_code == 409
+    db.expire_all()
+    assert master_resume(db, owner.id)[1].content_text == before
+    clean = client.post("/api/v1/resume-builder/save", json={"text": text}, headers=h).json()["draft"]
+    r = client.post(f"/api/v1/resume-builder/{clean['id']}/make-master", json={"confirm": True}, headers=h)
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert master_resume(db, owner.id)[1].content_text == text
+    assert master_resume(db, owner.id, "original_master")[1].content_text.strip() == RESUME.strip()
+
+
+def test_viewer_cannot_save_builder_or_make_master(client, db, owner, viewer, profile):
+    h = _login(client, "viewer@example.com")
+    assert client.get("/api/v1/resume-builder", headers=h).status_code == 200
+    assert client.post("/api/v1/resume-builder/save", json={"text": "x" * 40}, headers=h).status_code == 403
+
+
+def test_skipped_jobs_endpoint_lists_reasons(client, db, owner, profile):
+    from app.models import ScheduledJob
+
+    db.add(ScheduledJob(run_key="manual:t1", slot="manual", trigger="manual", status="succeeded",
+                        jobs_discovered=3, source_results={"jsearch": {
+                            "status": "ok", "fetched": 3, "errors": [],
+                            "skipped_counts": {"not_relevant": 2},
+                            "skipped": [{"source": "jsearch", "title": "Project Manager - Civil", "company": "X",
+                                         "location": "Noida", "url": None, "category": "not_relevant",
+                                         "reason": "Outside your domain ('civil' in the title)"}]}}))
+    db.commit()
+    r = client.get("/api/v1/jobs/skipped", headers=_login(client)).json()
+    assert r["counts"] == {"not_relevant": 2}
+    assert r["items"][0]["reason"].startswith("Outside your domain")
+    assert r["sources"][0]["skipped"] == 2

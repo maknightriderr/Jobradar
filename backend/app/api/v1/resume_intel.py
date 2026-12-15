@@ -5,12 +5,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import current_user, owner
+from app.api.deps import client_ip, current_user, owner
 from app.api.serialize import to_dict
 from app.core.db import get_db
 from app.models import Resume, ResumeRecommendation, ResumeVersion, User
 from app.orchestrator.runner import enqueue
-from app.resume_intelligence import engine
+from app.resume_intelligence import builder, engine
+from app.services.audit import audit
 
 router = APIRouter(tags=["resume-intelligence"])
 
@@ -83,3 +84,75 @@ def compare(a: int, b: int, user: User = Depends(current_user), db: Session = De
     diff = list(difflib.unified_diff(va.content_text.splitlines(), vb.content_text.splitlines(),
                                      fromfile=f"v{va.version_no}", tofile=f"v{vb.version_no}", lineterm="", n=2))
     return {"before": to_dict(va, {"file_bytes"}), "after": to_dict(vb, {"file_bytes"}), "diff": diff}
+
+
+# ---------------------------------------------------------------- resume builder
+
+class BuilderText(BaseModel):
+    text: str = Field(min_length=20, max_length=30000)
+
+
+class MakeMasterIn(BaseModel):
+    confirm: bool = False
+    accept_unverified: bool = False
+
+
+def _builder_payload(db: Session, user: User) -> dict:
+    built = builder.build(db, user)
+    r = db.scalar(select(Resume).where(Resume.user_id == user.id, Resume.kind == builder.BUILDER_KIND))
+    draft = db.get(ResumeVersion, r.current_version_id) if r and r.current_version_id else None
+    return {"built": built, "suggestions": builder.suggestions(db, user, built["text"]),
+            "draft": to_dict(draft, {"file_bytes", "content_json"})}
+
+
+@router.get("/resume-builder")
+def builder_get(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Resume built from your profile, what to add, and your last saved builder draft."""
+    out = _builder_payload(db, user)
+    db.commit()  # get_profile may create an empty profile on first use
+    return out
+
+
+@router.post("/resume-builder/check")
+def builder_check(body: BuilderText, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Suggestions and fact check for edited text. Saves nothing."""
+    return {"suggestions": builder.suggestions(db, user, body.text),
+            "unverified": builder.grounding_issues(db, user, body.text)}
+
+
+@router.post("/resume-builder/save")
+def builder_save(body: BuilderText, request: Request, user: User = Depends(owner), db: Session = Depends(get_db)):
+    """Save as a DRAFT version. The original upload and the approved master are not changed."""
+    v = builder.save_draft(db, user, body.text)
+    audit(db, "resume.builder_draft_saved", actor=f"user:{user.id}", user_id=user.id, entity_type="resume_version",
+          entity_id=v.id, details={"version_no": v.version_no})
+    db.commit()
+    return {"draft": to_dict(v, {"file_bytes", "content_json"}),
+            "unverified": builder.grounding_issues(db, user, v.content_text)}
+
+
+@router.post("/resume-builder/{vid}/make-master")
+def builder_make_master(vid: int, body: MakeMasterIn, request: Request, user: User = Depends(owner),
+                        db: Session = Depends(get_db)):
+    """Explicit owner action: make a saved builder draft the approved master (as a new master version)."""
+    from app.api.v1.profile import _promote
+    from app.services.profile import master_resume
+
+    if not body.confirm:
+        raise HTTPException(400, "Confirm that you want to replace your approved master resume")
+    v = db.get(ResumeVersion, vid)
+    r = db.get(Resume, v.resume_id) if v else None
+    if v is None or r is None or r.user_id != user.id or r.kind != builder.BUILDER_KIND:
+        raise HTTPException(404, "Not found")
+    if master_resume(db, user.id)[1] is None:
+        raise HTTPException(409, "Upload your resume in the Studio first; there is no master to update")
+    issues = builder.grounding_issues(db, user, v.content_text)
+    if issues and not body.accept_unverified:
+        raise HTTPException(409, {"message": "This draft contains facts that are not in your verified profile. "
+                                             "Correct them, or confirm they are true.", "unverified": issues})
+    _promote(db, user, v, builder.promoted_summary(v))
+    audit(db, "resume.master_updated", actor=f"user:{user.id}", user_id=user.id, entity_type="resume_version",
+          entity_id=v.id, ip=client_ip(request),
+          details={"source": "resume_builder", "accepted_unverified": [i["value"] for i in issues]})
+    db.commit()
+    return {"ok": True}

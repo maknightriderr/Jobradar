@@ -13,7 +13,7 @@ from app.core.db import get_db
 from app.integrations.job_sources.adapters import PORTAL_COVERAGE, all_adapters
 from app.integrations.job_sources.base import RawJob
 from app.models import (
-    Application, CareerGap, Company, CompanyResearch, Job, JobMatchScore, JobSource, User,
+    Application, CareerGap, Company, CompanyResearch, Job, JobMatchScore, JobSource, ScheduledJob, User,
 )
 from app.orchestrator.runner import enqueue
 from app.services.audit import audit
@@ -29,7 +29,10 @@ def _job_row(job: Job, ms: JobMatchScore | None, app: Application | None, source
     d["publisher"] = (job.raw or {}).get("publisher")
     d["match"] = None if ms is None else {"id": ms.id, "score": float(ms.overall_score),
                                           "classification": ms.classification, "qualifies": ms.qualifies,
-                                          "method": ms.method}
+                                          "method": ms.method,
+                                          "why_not": None if ms.qualifies else
+                                          next(iter(ms.mandatory_gaps or []), None)
+                                          or f"Below your {ms.threshold}% match threshold"}
     d["application"] = None if app is None else {"id": app.id, "state": app.state,
                                                   "tracking_status": app.tracking_status}
     return d
@@ -85,6 +88,37 @@ def list_jobs(user: User = Depends(current_user), db: Session = Depends(get_db),
              "score": [JobMatchScore.overall_score.desc().nulls_last(), Job.id.desc()]}.get(sort, [Job.id.desc()])
     rows = db.execute(stmt.order_by(*order).limit(limit).offset(offset)).all()
     return page([_job_row(j, m, a, s) for j, m, a, s in rows], total, limit, offset)
+
+
+SKIP_LABELS = {"not_relevant": "Not relevant to your target roles", "location": "Outside India and not remote",
+               "too_old": "Posted too long ago"}
+
+
+@router.get("/jobs/skipped")
+def skipped_jobs(user: User = Depends(current_user), db: Session = Depends(get_db),
+                 scan_id: int | None = Query(None, ge=1)):
+    """Listings a scan fetched but did not add, with the reason for each, plus per-source results
+    (fetched, errors) so it is clear why few relevant jobs arrived."""
+    stmt = select(ScheduledJob)
+    stmt = stmt.where(ScheduledJob.id == scan_id) if scan_id else stmt.where(
+        ScheduledJob.status != "running").order_by(ScheduledJob.id.desc()).limit(1)
+    scan = db.scalar(stmt)
+    if scan is None:
+        return {"scan": None, "sources": [], "counts": {}, "items": [], "labels": SKIP_LABELS}
+    items, counts, sources = [], {}, []
+    for key, st in (scan.source_results or {}).items():
+        if not isinstance(st, dict):
+            continue
+        sc = st.get("skipped_counts") or {}
+        for cat, n in sc.items():
+            counts[cat] = counts.get(cat, 0) + int(n)
+        items += [i for i in st.get("skipped") or [] if isinstance(i, dict)]
+        sources.append({"source": key, "status": st.get("status"), "fetched": st.get("fetched", 0),
+                        "errors": (st.get("errors") or [])[-3:], "skipped": sum(int(n) for n in sc.values())})
+    return {"scan": {"id": scan.id, "slot": scan.slot, "status": scan.status, "started_at": scan.started_at,
+                     "jobs_discovered": scan.jobs_discovered, "jobs_new": scan.jobs_new,
+                     "jobs_duplicate": scan.jobs_duplicate, "jobs_qualified": scan.jobs_qualified},
+            "sources": sources, "counts": counts, "items": items, "labels": SKIP_LABELS}
 
 
 @router.get("/jobs/search")

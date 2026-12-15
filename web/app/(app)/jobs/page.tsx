@@ -5,6 +5,7 @@ import { Suspense, useState } from "react";
 import { api, qs, useApi } from "@/lib/api";
 import type { JobRow, Page } from "@/lib/types";
 import { JobTable } from "@/components/JobTable";
+import { SkippedJobs } from "@/components/SkippedJobs";
 import { Button, Card, ErrorNote, Notice, PageHeader, Spinner } from "@/components/ui";
 
 const EMPTY = { q: "", company: "", location: "", min_score: "", min_exp: "", max_exp: "", arrangement: "", days: "", salary: "", app_state: "", sort: "score" };
@@ -46,13 +47,18 @@ function Jobs() {
   const [applied, setApplied] = useState(f);
   const [offset, setOffset] = useState(0);
   const [showImport, setShowImport] = useState(false);
+  const [showSkipped, setShowSkipped] = useState(false);
   const { data, error, loading, reload } = useApi<Page<JobRow>>(`jobs${qs({ ...applied, limit: 50, offset })}`);
   const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
   return (
     <>
       <PageHeader title="Job Discovery" subtitle="Every listing found by the scheduled scans and your imports, de-duplicated across sources."
-        actions={<Button variant="ghost" onClick={() => setShowImport(!showImport)}>{showImport ? "Close import" : "Import a job"}</Button>} />
+        actions={<div className="flex gap-2">
+          <Button variant="ghost" onClick={() => setShowSkipped(!showSkipped)}>{showSkipped ? "Hide skipped jobs" : "Skipped jobs & reasons"}</Button>
+          <Button variant="ghost" onClick={() => setShowImport(!showImport)}>{showImport ? "Close import" : "Import a job"}</Button>
+        </div>} />
+      {showSkipped && <Card className="mb-4" title="Latest scan: what was skipped and why"><SkippedJobs /></Card>}
       {showImport && <Card className="mb-4" title="Manual import"><ImportForm onDone={reload} /></Card>}
       <form className="card mb-4 grid gap-2 md:grid-cols-4 lg:grid-cols-6" onSubmit={(e) => { e.preventDefault(); setOffset(0); setApplied(f); }}>
         <input aria-label="Search title, company, description" placeholder="Search…" value={f.q} onChange={set("q")} className="input lg:col-span-2" />

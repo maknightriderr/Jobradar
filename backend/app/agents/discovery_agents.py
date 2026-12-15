@@ -116,6 +116,10 @@ class JobDiscoveryAgent(Agent):
         targets = list(get_profile(ctx.db, inp.user_id).target_roles or [])
         new_jobs, stats = ingest(ctx.db, raws, scan_id=inp.scan_id, max_age_days=s.max_job_age_days,
                                  target_roles=targets)
+        for key, counts in stats.skipped_counts.items():
+            source_stats.setdefault(key, {"status": "ok", "fetched": 0, "errors": []})["skipped_counts"] = counts
+        for item in stats.skipped:
+            source_stats[item["source"]].setdefault("skipped", []).append(item)
         ctx.log(f"Fetched {len(raws)} listings: {stats.new} new, {stats.duplicates} duplicates, "
                 f"{stats.seen_again} seen before, {stats.rejected_irrelevant} skipped as not relevant")
         return DiscoveryOut(fetched=len(raws), new_job_ids=[j.id for j in new_jobs], duplicates=stats.duplicates,

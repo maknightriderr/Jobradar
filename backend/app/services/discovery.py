@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
@@ -19,6 +19,7 @@ from app.services.text import canonical_url, jaccard, normalize, normalize_compa
 log = logging.getLogger(__name__)
 
 DESCRIPTION_DUP_THRESHOLD = 0.8
+SKIPPED_KEEP = 300
 
 
 
@@ -101,6 +102,18 @@ class IngestStats:
     rejected_invalid: int = 0
     rejected_old: int = 0
     rejected_irrelevant: int = 0
+    # Listings that were fetched but not added, with the reason (shown on the Job Discovery page).
+    skipped: list[dict] = field(default_factory=list)
+    skipped_counts: dict[str, dict[str, int]] = field(default_factory=dict)  # source -> category -> n
+
+    def skip(self, raw: RawJob, category: str, reason: str) -> None:
+        per = self.skipped_counts.setdefault(raw.source_key, {})
+        per[category] = per.get(category, 0) + 1
+        if len(self.skipped) < SKIPPED_KEEP:
+            self.skipped.append({"source": raw.source_key, "title": (raw.title or "")[:200],
+                                 "company": (raw.company or "")[:120], "location": (raw.location or "")[:120],
+                                 "url": raw.url if (raw.url or "").startswith(("http://", "https://")) else None,
+                                 "category": category, "reason": reason[:200]})
 
 
 def ingest(db: Session, raws: list[RawJob], *, scan_id: int | None = None, max_age_days: int = 7,
@@ -117,13 +130,18 @@ def ingest(db: Session, raws: list[RawJob], *, scan_id: int | None = None, max_a
             continue
         if india_only and not in_india(raw.location, raw.is_remote):
             stats.rejected_location += 1
+            stats.skip(raw, "location", f"Location '{raw.location or 'not stated'}' is not in India and not remote")
             continue
         if raw.posted_at and raw.posted_at < cutoff and raw.source_key != "manual":
             stats.rejected_old += 1
+            stats.skip(raw, "too_old", f"Posted {raw.posted_at:%d %b %Y}, older than {max_age_days} days")
             continue
-        if relevance_filter and raw.source_key != "manual" and not title_relevance(raw.title, target_roles)[0]:
-            stats.rejected_irrelevant += 1
-            continue
+        if relevance_filter and raw.source_key != "manual":
+            relevant, why = title_relevance(raw.title, target_roles)
+            if not relevant:
+                stats.rejected_irrelevant += 1
+                stats.skip(raw, "not_relevant", why)
+                continue
         src = sources.get(raw.source_key)
         if src is None:
             log.warning("unknown source %s", raw.source_key)

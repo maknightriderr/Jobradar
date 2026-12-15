@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  BarChart3, Bell, Bot, Briefcase, Building2, CheckSquare, FileText, GraduationCap, LayoutDashboard, LogOut,
+  BarChart3, Bell, Bot, Briefcase, Building2, CheckSquare, FileText, PenLine, GraduationCap, LayoutDashboard, LogOut,
   Mail, Menu, Moon, Settings, Sparkles, Star, Sun, Target, User, X,
 } from "lucide-react";
 import { api, useApi } from "@/lib/api";
@@ -18,6 +18,7 @@ const NAV = [
   { href: "/agents", label: "Agent Command Center", icon: Bot },
   { href: "/approvals", label: "Application Approval Center", icon: CheckSquare },
   { href: "/resume-intelligence", label: "Resume Intelligence", icon: Sparkles },
+  { href: "/resume-builder", label: "Resume Builder", icon: PenLine },
   { href: "/studio", label: "Resume & Cover Letter Studio", icon: FileText },
   { href: "/companies", label: "Company Intelligence", icon: Building2 },
   { href: "/career-gaps", label: "Career Gap Analysis", icon: Target },

@@ -1,6 +1,6 @@
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 
-export type Match = { id: number; score: number; classification: string; qualifies: boolean; method: string };
+export type Match = { id: number; score: number; classification: string; qualifies: boolean; method: string; why_not?: string | null };
 
 export type JobRow = {
   id: number;
