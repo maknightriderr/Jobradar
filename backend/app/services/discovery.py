@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,24 @@ log = logging.getLogger(__name__)
 
 DESCRIPTION_DUP_THRESHOLD = 0.8
 
+
+
+EXTERNAL_ID_MAX = 200
+
+
+def stable_external_id(ext: str | None) -> str | None:
+    """Source job ids can be very long (JSearch ids are ~400 chars). Keep short ids as they are and replace
+    long ones with a stable hash, so the same listing still dedupes on later scans."""
+    if not ext:
+        return None
+    ext = ext.strip()
+    if len(ext) <= EXTERNAL_ID_MAX:
+        return ext
+    return "sha256:" + hashlib.sha256(ext.encode()).hexdigest()
+
+
+def _clip(v: str | None, n: int) -> str | None:
+    return v[:n] if isinstance(v, str) else v
 
 def dedupe_key(title: str, company: str, location: str | None) -> str:
     city = normalize((location or "").split(",")[0])
@@ -89,6 +108,7 @@ def ingest(db: Session, raws: list[RawJob], *, scan_id: int | None = None, max_a
     new_jobs: list[Job] = []
     cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
     for raw in raws:
+        raw.external_id = stable_external_id(raw.external_id)
         if not raw.title.strip() or not raw.url.strip() or not raw.url.startswith(("http://", "https://")):
             stats.rejected_invalid += 1
             continue
@@ -117,16 +137,16 @@ def ingest(db: Session, raws: list[RawJob], *, scan_id: int | None = None, max_a
             company_id=company.id if company else None, company_name=(raw.company or "").strip()[:300],
             location=(raw.location or "")[:300] or None,
             work_arrangement=work_arrangement(raw.title, raw.location, raw.description, raw.is_remote),
-            employment_type=raw.employment_type, experience_text=exp_text, experience_min=exp_min,
-            experience_max=exp_max, salary_text=raw.salary_text or _salary_text(raw), salary_min=raw.salary_min,
-            salary_max=raw.salary_max, salary_currency=raw.salary_currency, description=raw.description or "",
+            employment_type=_clip(raw.employment_type, 60), experience_text=_clip(exp_text, 120), experience_min=exp_min,
+            experience_max=exp_max, salary_text=_clip(raw.salary_text or _salary_text(raw), 200),
+            salary_min=raw.salary_min, salary_max=raw.salary_max, salary_currency=_clip(raw.salary_currency, 8), description=raw.description or "",
             url=raw.url, canonical_url=canonical_url(raw.url), posted_at=raw.posted_at, deadline=raw.deadline,
             dedupe_hash=dedupe_key(raw.title, raw.company, raw.location), shingles=shingles,
             injection_flags=detect_injection(f"{raw.title}\n{raw.description}"),
             raw={**raw.raw, "publisher": raw.publisher, "apply_url": raw.apply_url}, scan_id=scan_id,
             status="duplicate" if dup.is_duplicate else "new",
             canonical_job_id=dup.existing.id if dup.is_duplicate and dup.existing else None,
-            duplicate_reason=dup.reason)
+            duplicate_reason=_clip(dup.reason, 200))
         db.add(job)
         db.flush()
         if dup.is_duplicate:

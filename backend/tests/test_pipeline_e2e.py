@@ -255,3 +255,22 @@ def test_inline_waits_for_worker_already_running_same_task(db, owner, profile):
     task = db.get(AgentTask, tid)
     db.refresh(task)
     assert task.status == "succeeded" and task.attempts == 1  # ran once, by the worker
+
+
+def test_long_source_ids_and_fields_are_stored_and_deduped(db, owner, profile):
+    """Regression: JSearch ids are ~400 chars; ingest must not fail and the same listing must dedupe."""
+    from app.integrations.job_sources.base import RawJob
+    from app.services.discovery import ingest
+    from tests.conftest import GOOD_JD
+
+    def raw():
+        return RawJob(source_key="manual", external_id="X" * 420, title="Customer Project Manager",
+                      company="Example Telecom", location="Noida, India", url="https://example.com/jobs/1",
+                      description=GOOD_JD, employment_type="F" * 90, salary_currency="INR-LONG-CODE")
+
+    new, stats = ingest(db, [raw()], india_only=True)
+    db.commit()
+    assert len(new) == 1 and new[0].external_id.startswith("sha256:") and len(new[0].external_id) <= 200
+    assert len(new[0].employment_type) == 60
+    new2, stats2 = ingest(db, [raw()], india_only=True)
+    assert new2 == [] and stats2.seen_again == 1
