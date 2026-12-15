@@ -42,6 +42,16 @@ def _retryable(e: Exception) -> bool:
     return isinstance(e, (httpx.TransportError, httpx.TimeoutException))
 
 
+def _describe(e: Exception) -> str:
+    """Readable source error. For HTTP errors, include the provider's own message (it says what is wrong,
+    e.g. a wrong host or a missing subscription) but never the request headers, which hold the API key."""
+    if isinstance(e, httpx.HTTPStatusError):
+        req = e.request.url
+        body = " ".join((e.response.text or "").split())[:200]
+        return f"HTTP {e.response.status_code} from {req.host}{req.path}: {body or '(empty response)'}"
+    return f"{type(e).__name__}: {str(e)[:150]}"
+
+
 @register
 class JobDiscoveryAgent(Agent):
     key = "job_discovery"
@@ -89,7 +99,7 @@ class JobDiscoveryAgent(Agent):
                                         wait = min(30, int(e.response.headers.get("retry-after", "10") or 10))
                                     time.sleep(wait)
                                     continue
-                                st["errors"].append(f"{query}/{loc}: {type(e).__name__}: {str(e)[:150]}")
+                                st["errors"].append(f"{query}/{loc}: {_describe(e)}")
                                 break
                     if a.key == "jsearch":
                         break  # free plan: one call per scan

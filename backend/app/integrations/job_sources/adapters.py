@@ -19,10 +19,12 @@ class JSearch(Adapter):
     def fetch(self, client, query, location, max_age_days):
         date_posted = "today" if max_age_days <= 1 else "3days" if max_age_days <= 3 else "week"
         q = f"{query} in {location}" if location else f"{query} in India"
-        r = client.get("https://jsearch.p.rapidapi.com/search",
+        s = get_settings()
+        host = s.jsearch_api_host.strip().removeprefix("https://").strip("/")
+        path = "/" + s.jsearch_search_path.strip().lstrip("/")
+        r = client.get(f"https://{host}{path}",
                        params={"query": q, "page": 1, "num_pages": 1, "date_posted": date_posted, "country": "in"},
-                       headers={"X-RapidAPI-Key": get_settings().jsearch_api_key,
-                                "X-RapidAPI-Host": "jsearch.p.rapidapi.com"})
+                       headers={"X-RapidAPI-Key": s.jsearch_api_key, "X-RapidAPI-Host": host})
         r.raise_for_status()
         out = []
         for d in r.json().get("data") or []:

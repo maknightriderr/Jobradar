@@ -221,3 +221,16 @@ def test_tidy_terms_casing_and_fragments():
     out = tidy_terms(["customer", "customer engagement", "escalation", "escalation management", "itil", "oss/bss",
                       "sla", "Stakeholder Management", "lead"])
     assert out == ["Customer Engagement", "Escalation Management", "ITIL", "OSS/BSS", "SLA", "Stakeholder Management"]
+
+
+def test_source_error_includes_provider_message_but_not_key():
+    import httpx
+
+    from app.agents.discovery_agents import _describe
+
+    req = httpx.Request("GET", "https://jsearch.p.rapidapi.com/search?query=pm",
+                        headers={"X-RapidAPI-Key": "secret-key-value"})
+    resp = httpx.Response(404, request=req, json={"message": "API doesn't exists"})
+    msg = _describe(httpx.HTTPStatusError("404", request=req, response=resp))
+    assert "404" in msg and "API doesn't exists" in msg and "jsearch.p.rapidapi.com/search" in msg
+    assert "secret-key-value" not in msg

@@ -51,6 +51,9 @@ class Settings(BaseSettings):
 
     # Job sources (all optional; a source without its key is reported as "not configured").
     jsearch_api_key: str = ""
+    # Copy these from the RapidAPI playground code snippet if your subscription uses a different host/path.
+    jsearch_api_host: str = "jsearch.p.rapidapi.com"
+    jsearch_search_path: str = "/search"
     adzuna_app_id: str = ""
     adzuna_app_key: str = ""
     jooble_api_key: str = ""
