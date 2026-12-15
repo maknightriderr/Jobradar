@@ -113,13 +113,15 @@ class JobDiscoveryAgent(Agent):
                     if st["errors"]:
                         src.last_error = st["errors"][-1]
                         src.last_error_at = datetime.now(timezone.utc)
-        new_jobs, stats = ingest(ctx.db, raws, scan_id=inp.scan_id, max_age_days=s.max_job_age_days)
+        targets = list(get_profile(ctx.db, inp.user_id).target_roles or [])
+        new_jobs, stats = ingest(ctx.db, raws, scan_id=inp.scan_id, max_age_days=s.max_job_age_days,
+                                 target_roles=targets)
         ctx.log(f"Fetched {len(raws)} listings: {stats.new} new, {stats.duplicates} duplicates, "
-                f"{stats.seen_again} seen before")
+                f"{stats.seen_again} seen before, {stats.rejected_irrelevant} skipped as not relevant")
         return DiscoveryOut(fetched=len(raws), new_job_ids=[j.id for j in new_jobs], duplicates=stats.duplicates,
                             seen_again=stats.seen_again,
                             rejected={"location": stats.rejected_location, "invalid": stats.rejected_invalid,
-                                      "too_old": stats.rejected_old}, sources=source_stats)
+                                      "too_old": stats.rejected_old, "not_relevant": stats.rejected_irrelevant}, sources=source_stats)
 
 
 class DedupeIn(BaseModel):

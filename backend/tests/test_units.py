@@ -244,3 +244,36 @@ def test_jsearch_parses_old_and_new_response_shapes():
     assert jsearch_jobs({"data": {"jobs": [job], "cursor": "abc"}}) == [job]
     assert jsearch_jobs({"status": "OK", "data": None}) == []
     assert jsearch_jobs({"data": {"cursor": "x"}}) == []
+
+
+@pytest.mark.parametrize("title", [
+    "Project Manager - Civil", "Civil Engineer Project Manager", "Staff Manager", "Construction Project Manager",
+    "Store Manager", "Project Coordinator", "Interior Fit-out Project Manager", "Sales Manager",
+    "Project Manager (MEP)", "Clinical Project Manager", "Site Engineer"])
+def test_irrelevant_titles_are_rejected(title):
+    from app.services.relevance import title_relevance
+    ok, why = title_relevance(title, PROFILE.target_roles)
+    assert not ok, (title, why)
+
+
+@pytest.mark.parametrize("title", [
+    "Customer Project Manager", "Senior Technical Project Manager - OSS/BSS", "Telecom Program Manager",
+    "Service Delivery Manager", "Delivery Lead - Telecom", "IT Project Manager", "Engagement Manager",
+    "Technical Program Manager (TPM)", "Project Delivery Head", "Implementation Project Manager"])
+def test_relevant_titles_are_kept(title):
+    from app.services.relevance import title_relevance
+    ok, why = title_relevance(title, PROFILE.target_roles)
+    assert ok, (title, why)
+
+
+def test_irrelevant_role_can_never_qualify_even_with_llm():
+    civil = JobView(title="Project Manager - Civil", description=CPM.description, experience_min=12,
+                    experience_max=18, location="Noida")
+    rules = combine(PROFILE, civil, 80)
+    assert not rules.qualifies and rules.overall <= 40
+    assert rules.categories["role"].score <= 10
+    assert any("not relevant" in g for g in rules.mandatory_gaps)
+    llm = {"categories": {k: {"score": 100, "evidence": [], "gaps": []} for k in WEIGHTS}}
+    hybrid = combine(PROFILE, civil, 80, llm)
+    assert not hybrid.qualifies and hybrid.overall <= 40
+    assert combine(PROFILE, CPM, 80).qualifies

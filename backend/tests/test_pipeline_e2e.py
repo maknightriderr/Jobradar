@@ -274,3 +274,22 @@ def test_long_source_ids_and_fields_are_stored_and_deduped(db, owner, profile):
     assert len(new[0].employment_type) == 60
     new2, stats2 = ingest(db, [raw()], india_only=True)
     assert new2 == [] and stats2.seen_again == 1
+
+
+def test_ingest_skips_irrelevant_titles_but_keeps_manual(db, owner, profile):
+    """JSearch returns civil / staff-manager listings for a project-manager query: they must not be ingested.
+    A job the owner adds by hand is always kept."""
+    from app.integrations.job_sources.base import RawJob
+    from app.services.discovery import ingest
+    from tests.conftest import GOOD_JD
+
+    def raw(i, title, source="jsearch"):
+        return RawJob(source_key=source, external_id=f"rel-{i}", title=title, company=f"Example Co {i}",
+                      location="Noida, India", url=f"https://example.com/rel/{i}", description=GOOD_JD)
+
+    new, stats = ingest(db, [raw(1, "Project Manager - Civil"), raw(2, "Staff Manager"),
+                             raw(3, "Customer Project Manager"), raw(4, "Staff Manager", source="manual")],
+                        target_roles=["Customer Project Manager"])
+    db.commit()
+    assert stats.rejected_irrelevant == 2
+    assert sorted(j.title for j in new) == ["Customer Project Manager", "Staff Manager"]

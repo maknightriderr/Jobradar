@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.services.relevance import title_relevance
 from app.services.text import contains_term, normalize
 
 WEIGHTS: dict[str, int] = {
@@ -184,6 +185,9 @@ def experience_score(years: float | None, job: JobView) -> tuple[float, list[str
 
 def role_score(p: ProfileSnapshot, job: JobView) -> tuple[float, list[str], list[str]]:
     title = normalize(job.title)
+    relevant, why = title_relevance(job.title, p.target_roles)
+    if not relevant:
+        return 10.0, [], [f"Role not relevant to your profile: {why}"]
     if any(contains_term(title, w) for w in HANDS_ON_DEV) and not contains_term(title, "manager"):
         return 20.0, [], ["Primarily a hands-on engineering role"]
     best, evidence = 0.0, []
@@ -247,6 +251,7 @@ def rule_categories(p: ProfileSnapshot, job: JobView) -> tuple[dict[str, tuple[f
 # ---------------------------------------------------------------- combination
 
 LLM_WEIGHT = Decimal("0.6")
+IRRELEVANT_CAP = Decimal("40.00")
 MAX_LLM_DEVIATION = 35  # larger disagreements are flagged and the rule score is trusted more
 
 
@@ -283,8 +288,14 @@ def combine(p: ProfileSnapshot, job: JobView, threshold: int, llm: dict | None =
     # Experience below the required minimum is a mandatory gap the rules can see on their own.
     exp_gaps = [g for g in cats["experience"].gaps if g.startswith("Requires")]
     mandatory = list(dict.fromkeys(mandatory + exp_gaps))
+    relevant, why = title_relevance(job.title, p.target_roles)
+    if not relevant:
+        mandatory = list(dict.fromkeys(mandatory + [f"Role not relevant to your profile: {why}"]))
     penalty = Decimal(min(15, 5 * len(mandatory)))
     overall = max(Decimal(0), min(Decimal(100), weighted - penalty)).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    # An off-domain or non-delivery title can never qualify, whatever the other categories (or an LLM) say.
+    if not relevant:
+        overall = min(overall, IRRELEVANT_CAP)
 
     method = "hybrid" if use_llm else "rules"
     cls = classify(overall)
@@ -309,6 +320,8 @@ def combine(p: ProfileSnapshot, job: JobView, threshold: int, llm: dict | None =
              + ". Weakest: " + ", ".join(f"{CATEGORY_LABELS[c.key]} {c.score:.0f}" for c in weakest) + "."]
     if mandatory:
         parts.append(f"Mandatory gaps (-{penalty} points): " + "; ".join(mandatory) + ".")
+    if not relevant:
+        parts.append(f"Score capped at {IRRELEVANT_CAP}% because the role is not relevant to your profile.")
     if injection_flags:
         parts.append("The listing contains text aimed at AI systems, so it was scored by rules only.")
     if use_llm and llm.get("explanation"):

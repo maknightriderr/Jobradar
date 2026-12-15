@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.integrations.job_sources.base import RawJob, in_india, parse_experience, work_arrangement
 from app.models import Company, Job, JobSource
 from app.services.guards import detect_injection
+from app.services.relevance import title_relevance
 from app.services.text import canonical_url, jaccard, normalize, normalize_company, sha256, word_shingles
 
 log = logging.getLogger(__name__)
@@ -99,10 +100,12 @@ class IngestStats:
     rejected_location: int = 0
     rejected_invalid: int = 0
     rejected_old: int = 0
+    rejected_irrelevant: int = 0
 
 
 def ingest(db: Session, raws: list[RawJob], *, scan_id: int | None = None, max_age_days: int = 7,
-           india_only: bool = True) -> tuple[list[Job], IngestStats]:
+           india_only: bool = True, relevance_filter: bool = True,
+           target_roles: list[str] | None = None) -> tuple[list[Job], IngestStats]:
     stats = IngestStats(received=len(raws))
     sources = {s.key: s for s in db.scalars(select(JobSource)).all()}
     new_jobs: list[Job] = []
@@ -117,6 +120,9 @@ def ingest(db: Session, raws: list[RawJob], *, scan_id: int | None = None, max_a
             continue
         if raw.posted_at and raw.posted_at < cutoff and raw.source_key != "manual":
             stats.rejected_old += 1
+            continue
+        if relevance_filter and raw.source_key != "manual" and not title_relevance(raw.title, target_roles)[0]:
+            stats.rejected_irrelevant += 1
             continue
         src = sources.get(raw.source_key)
         if src is None:
